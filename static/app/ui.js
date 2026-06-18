@@ -45,11 +45,13 @@ export function showPage(el) {
   const name = el.dataset.page;
   document.getElementById('page-' + name).classList.add('active');
   el.classList.add('active');
-  // Expandir submenú si el item está dentro de uno
   const group = el.closest('.nav-group');
   if (group) {
     group.querySelector('.nav-parent').classList.add('open');
     group.querySelector('.nav-submenu').classList.add('open');
+  }
+  if (window.__loaders && typeof window.__loaders[name] === 'function') {
+    window.__loaders[name]();
   }
   return name;
 }

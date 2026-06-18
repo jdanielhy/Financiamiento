@@ -286,7 +286,7 @@ def _import_file(cursor, filepath, col_map, skip, stats):
             tipo_cont = _s(_gv(row, col_map['tipo_contrato']))
             num_cont = _s(_gv(row, col_map['numero_contrato']))
             modalidad = _s(_gv(row, col_map['modalidad']))
-            estado = modalidad
+            estado = _s(_gv(row, col_map['entidad']))
 
             if not num_cont:
                 continue

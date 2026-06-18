@@ -61,6 +61,7 @@ def create_app():
     app.register_blueprint(solicitudes_bp, url_prefix='/fonpesca/api/solicitudes')
 
     # Exempt API blueprints from CSRF (we validate Origin/Referer in before_request)
+    csrf.exempt(auth_bp)
     csrf.exempt(beneficiarios_bp)
     csrf.exempt(financiamientos_bp)
     csrf.exempt(pagos_bp)

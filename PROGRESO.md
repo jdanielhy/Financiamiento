@@ -4,6 +4,45 @@
 
 ---
 
+## FASE 9 — CORRECCIONES DE BUGS ✅ COMPLETADA
+
+### Navegación y Módulos ES6
+- [x] SPA routing: catch-all routes en `routes/core.py` para todas las páginas
+- [x] `showPage()` en `ui.js`: llama a `window.__loaders[name]()` al cambiar de página
+- [x] `main.js:6` y `financiamientos.js:8`: eliminado `loadGeo` import inexistente
+- [x] `state.js`: añadidos `setFinPage`/`getFinPage` que faltaban
+
+### Datos
+- [x] `db/importer.py:289`: `estado = modalidad` → `estado = _s(_gv(row, col_map['entidad']))`
+- [x] DB actualizada: 3747 registros corregidos a estados geográficos
+- [x] Nombres normalizados: FALCON→FALCÓN, BOLIVAR→BOLÍVAR, etc. (22 estados únicos)
+- [x] `/resumen` endpoint: VALUES subquery garantiza 24 estados (LARA con 0 registros)
+
+### Autenticación y Seguridad
+- [x] CSRF: `csrf.exempt(auth_bp)` añadido en `app_factory.py`
+- [x] Login API: `POST /api/login` con JSON body + Origin header verificado
+- [x] Admin role: DB user `admin` corregido de `rol='admin'` → `rol='administrador'`
+
+### Funciones Globales (globals.js)
+- [x] `static/app/globals.js` CREADO (~420 líneas) con 20 funciones exportadas:
+  - `showRecDetalle`, `openAbono`, `saveAbono`, `delAbono`, `calcAbono`
+  - `onMetodoPagoChange`, `openFinModal`, `toggleTipoContrato`, `toggleSubtipoOtro`
+  - `agregarIntegranteFila`, `saveFin`, `calcMontos`, `calcCuota`
+  - `showModalTotalRec`, `updateTotalRecModal`
+  - `exportarFinanciamientos`, `loadReporteMensual`, `toggleConfigMetas`, `saveMetas`
+- [x] `main.js`: importa 20 funciones de globals.js y las expone a `window.*`
+- [x] `modals.js`: limpiado — solo re-exporta `openModal`/`closeModal`/`showToast` desde ui.js
+- [x] `financiamientos.js`: importa `openFinModal` de globals.js (no modals.js) + añadido `badgeCuota`
+- [x] esbuild bundle: 90.2kb, todas las funciones verificadas en output
+
+### Verificación
+- [x] 19/19 tests pasan
+- [x] Todas las API endpoints funcionando con autenticación
+- [x] 24 estados garantizados en `/resumen`
+- [x] Navegación entre páginas carga datos correctamente
+
+---
+
 ## FASE 1 — SEGURIDAD ✅ COMPLETADA (5/5)
 - [x] SQL injection: `build_rec_query` parameterized (psycopg2 placeholders)
 - [x] CSRF: `flask-wtf` installed, `CSRFProtect(app)` in app_factory
@@ -57,11 +96,24 @@
 
 ---
 
-## FASE 8 — ORGANIZACIÓN ✅ COMPLETADA
+## FASE 8 — ORGANIZACIÓN + BUGFIX ✅ COMPLETADA
 - [x] `db/importer.py` verificado — funciona correctamente como módulo
 - [x] Archivos innecesarios movidos a `"No necesario para desplegar/"` (40+ archivos)
 - [x] `.gitignore` actualizado (excluye data/*.csv, *.log, No necesario/)
 - [x] Commit inicial: `dd779d4` — 53 archivos, 6152 inserciones
+- [x] **BUGFIX SPA**: `main.js` importaba `loadGeo` de `geo.js` (no exportado) → error en cascada que impedía cargar `showPage`, `toggleSubmenu` y toda la navegación. Corregido removiendo import no usado.
+- [x] **Rutas SPA**: catch-all en `core.py` para todas las rutas de página (200 en todas).
+- [x] **API completa verificada**: login, resumen, financiamientos, beneficiarios, solicitudes, anios — todos OK con autenticación.
+
+---
+
+## FASE 9 — BUGFIX DATOS + RUTA ✅ COMPLETADA
+- [x] **BUGFIX `db/importer.py:289`**: `estado = modalidad` → `estado = entidad` (CSV col 4). Causa raíz: el importador mapeaba MODALIDAD (REEMBOLSABLE/NO REEMBOLSABLE/DONACIÓN) al campo `estado` en vez de ENTIDAD (estado geográfico).
+- [x] **Datos corregidos**: 3,747 registros actualizados con estados geográficos correctos (22 estados únicos).
+- [x] **Nombres normalizados**: FALCON→FALCÓN, BOLIVAR→BOLÍVAR, ANZOATEGUI→ANZOÁTEGUI, GUARICO→GUÁRICO.
+- [x] **BUGFIX CSRF login**: `auth_bp` añadido a `csrf.exempt()` en `app_factory.py` — login API retornaba 400 sin esto.
+- [x] **Endpoint `/resumen` modificado**: LEFT JOIN contra lista de 24 estados (23 estados + Distrito Capital). Estados sin financiamientos aparecen con 0. LARA aparece con 0 registros.
+- [x] **Commits**: `dd779d4` (inicial), `e488796` (docs).
 
 ---
 

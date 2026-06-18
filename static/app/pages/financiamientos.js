@@ -1,12 +1,11 @@
 // financiamientos.js - Financiamientos page logic
 
 import { apiFetch } from '../api.js';
-import { escapeHTML, fmt, badge, debounce, populateEstados } from '../utils.js';
+import { escapeHTML, fmt, badge, badgeCuota, debounce, populateEstados } from '../utils.js';
 import { renderPag, showEmptyState } from '../ui.js';
 import { state, setFinPage, getFinPage } from '../state.js';
 import { openModal, closeModal, showToast } from '../ui.js';
-import { loadGeo } from '../geo.js';
-import { openFinModal } from '../modals.js';
+import { openFinModal } from '../globals.js';
 
 export async function loadFin() {
   const q         = document.getElementById('fin-search').value;

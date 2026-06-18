@@ -1,0 +1,463 @@
+// globals.js - Global functions called from inline onclick handlers
+
+import { apiFetch } from './api.js';
+import { escapeHTML, fmt, badgeCuota } from './utils.js';
+import { openModal, closeModal, showToast } from './ui.js';
+import { state } from './state.js';
+
+// ═══════════════════ DETALLE RECUPERACIÓN ═══════════════════
+
+export async function showRecDetalle(financiamientoId, cuotaId) {
+  openModal('modal-rec-detalle');
+  const body = document.getElementById('rec-detail-body');
+  body.innerHTML = '<div class="loading">Cargando...</div>';
+  try {
+    const r = await apiFetch('/fonpesca/api/financiamientos/' + financiamientoId);
+    const d = await r.json();
+    const f = d.financiamiento;
+
+    const pagosByCuota = {};
+    d.pagos.forEach(p => {
+      if (!pagosByCuota[p.cuota_id]) pagosByCuota[p.cuota_id] = [];
+      pagosByCuota[p.cuota_id].push(p);
+    });
+
+    const cuotasHtml = d.cuotas.map(c => {
+      const hist = pagosByCuota[c.id] || [];
+      const pct = c.monto_cuota > 0 ? Math.min(100, Math.round(c.total_abonado / c.monto_cuota * 100)) : 0;
+      const isActive = cuotaId && c.id === cuotaId;
+      return `
+      <div class="cuota-item" style="${isActive ? 'border:1px solid var(--accent);' : ''}">
+        <div class="cuota-header">
+          <span style="font-weight:700">Cuota #${c.numero_cuota}</span>
+          <div style="display:flex;gap:8px;align-items:center">
+            ${badgeCuota(c.estado_cuota)}
+            ${state.ME.permisos?.includes('abonos_write') && c.estado_cuota !== 'Pagada'
+              ? `<button class="btn btn-sm btn-green"
+                   onclick="openAbono(${c.id},'${escapeHTML(f.numero_contrato||'')}','${escapeHTML(f.nombre_beneficiario||'')}',${c.numero_cuota},${c.monto_cuota||0},${c.saldo_pendiente||0})">
+                  + Abonar</button>` : ''}
+          </div>
+        </div>
+        <div class="cuota-stats">
+          <div class="cuota-stat"><div class="lbl">Monto</div><div class="val">$${fmt(c.monto_cuota)}</div></div>
+          <div class="cuota-stat"><div class="lbl">Abonado</div><div class="val" style="color:var(--green)">$${fmt(c.total_abonado)}</div></div>
+          <div class="cuota-stat"><div class="lbl">Saldo</div><div class="val" style="color:${c.saldo_pendiente>0?'var(--red)':'var(--green)'}">$${fmt(c.saldo_pendiente)}</div></div>
+        </div>
+        <div style="background:rgba(255,255,255,.06);border-radius:4px;height:6px;margin-bottom:8px">
+          <div style="background:${pct>=100?'var(--green)':'var(--accent)'};height:6px;border-radius:4px;width:${pct}%;transition:width .5s"></div>
+        </div>
+        ${hist.length ? `
+          <table class="hist-table">
+            <thead><tr><th>Fecha</th><th>Monto Bs</th><th>Tasa</th><th>USD</th><th>Método</th><th>Ref</th><th></th></tr></thead>
+            <tbody>${hist.map(p => `
+              <tr>
+                <td>${escapeHTML(p.fecha_pago)}</td>
+                <td class="mono" style="color:var(--gold)">${fmt(p.monto_bs_abonado)} Bs</td>
+                <td class="mono">${fmt(p.tasa_bcv_dia)}</td>
+                <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado, 4)}</td>
+                <td>${escapeHTML(p.metodo_pago)||'—'}</td>
+                <td style="font-size:11px;color:var(--accent2)">${escapeHTML(p.numero_referencia)||'—'}</td>
+                <td>${state.ME.permisos?.includes('abonos_write')
+                  ? `<button class="btn btn-sm btn-red" onclick="event.stopPropagation();delAbono(${p.id},${financiamientoId})">✕</button>` : ''}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>` : ''}
+      </div>`;
+    }).join('');
+
+    body.innerHTML = `
+      <div class="form-grid cols3" style="margin-bottom:14px">
+        <div><div class="stat-label">Contrato</div><div style="margin-top:4px;font-family:monospace">${escapeHTML(f.numero_contrato)||'—'}</div></div>
+        <div><div class="stat-label">Beneficiario</div><div style="margin-top:4px;font-weight:600">${escapeHTML(f.nombre_beneficiario)||'—'}</div></div>
+        <div><div class="stat-label">Estado</div><div style="margin-top:4px">${escapeHTML(f.estado)||'—'}</div></div>
+      </div>
+      <div class="sec-title">Cuotas</div>
+      ${d.cuotas.length ? cuotasHtml : '<p style="color:var(--text2);font-size:13px">Sin cuotas registradas</p>'}
+    `;
+  } catch (e) {
+    body.innerHTML = '<p style="color:var(--red)">Error al cargar detalle</p>';
+    console.error('showRecDetalle:', e);
+  }
+}
+
+// ═══════════════════ MODAL ABONO ═══════════════════
+
+export function openAbono(cuotaId, contrato, nombre, numCuota, monto, saldo) {
+  document.getElementById('ab-cuota-id').value = cuotaId;
+  document.getElementById('ab-cuota-info').innerHTML =
+    `<strong>${escapeHTML(contrato)}</strong> — ${escapeHTML(nombre)}<br>Cuota #${numCuota} | Monto: $${fmt(monto)} | Saldo: $${fmt(saldo)}`;
+  document.getElementById('ab-fecha').value = new Date().toISOString().split('T')[0];
+  document.getElementById('ab-monto-bs').value = '';
+  document.getElementById('ab-tasa').value = '';
+  document.getElementById('ab-usd').value = '';
+  document.getElementById('ab-referencia').value = '';
+  document.getElementById('ab-obs').value = '';
+  onMetodoPagoChange();
+  openModal('modal-abono');
+}
+
+export function onMetodoPagoChange() {
+  const metodo = document.getElementById('ab-metodo').value;
+  const isEfectivo = metodo.startsWith('EFECTIVO');
+  document.getElementById('ab-row-tasa').style.display = isEfectivo ? 'none' : '';
+  document.getElementById('ab-row-usd').style.display = isEfectivo ? 'none' : '';
+  document.getElementById('ab-row-ref').style.display = isEfectivo ? 'none' : '';
+}
+
+export function calcAbono(field) {
+  const bs = parseFloat(document.getElementById('ab-monto-bs').value) || 0;
+  const tasa = parseFloat(document.getElementById('ab-tasa').value) || 0;
+  const usd = parseFloat(document.getElementById('ab-usd').value) || 0;
+  if (field === 'bs' && tasa > 0) {
+    document.getElementById('ab-usd').value = (bs / tasa).toFixed(2);
+  } else if (field === 'tasa' && bs > 0) {
+    document.getElementById('ab-usd').value = (bs / tasa).toFixed(2);
+  } else if (field === 'usd' && usd > 0 && usd) {
+    document.getElementById('ab-monto-bs').value = (usd * tasa).toFixed(2);
+  }
+}
+
+export async function saveAbono() {
+  const cuotaId = parseInt(document.getElementById('ab-cuota-id').value);
+  const fecha = document.getElementById('ab-fecha').value;
+  const metodo = document.getElementById('ab-metodo').value;
+  const montoBs = parseFloat(document.getElementById('ab-monto-bs').value) || 0;
+  const tasa = parseFloat(document.getElementById('ab-tasa').value) || 0;
+  const referencia = document.getElementById('ab-referencia').value;
+  const obs = document.getElementById('ab-obs').value;
+  const isEfectivo = metodo.startsWith('EFECTIVO');
+
+  if (!cuotaId || montoBs <= 0) { showToast('Complete el monto', 'error'); return; }
+  if (!isEfectivo && tasa <= 0) { showToast('Ingrese la tasa BCV', 'error'); return; }
+
+  try {
+    const r = await apiFetch('/fonpesca/api/abonos', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cuota_id: cuotaId,
+        fecha_pago: fecha,
+        metodo_pago: metodo,
+        monto_bs_abonado: montoBs,
+        tasa_bcv_dia: isEfectivo ? 1 : tasa,
+        numero_referencia: referencia,
+        observaciones: obs
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) { showToast(d.error || 'Error al registrar abono', 'error'); return; }
+    showToast('Abono registrado: $' + (d.monto_usd || 0).toFixed(2), 'success');
+    closeModal('modal-abono');
+    // Reload current page data
+    if (typeof window.loadFin === 'function') window.loadFin();
+    if (typeof window.loadRec === 'function') window.loadRec();
+    if (typeof window.loadMot === 'function') window.loadMot();
+  } catch (e) {
+    showToast('Error de conexión', 'error');
+    console.error('saveAbono:', e);
+  }
+}
+
+export async function delAbono(abonoId, financiamientoId) {
+  if (!confirm('¿Eliminar este abono?')) return;
+  try {
+    const r = await apiFetch('/fonpesca/api/abonos/' + abonoId, { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok) { showToast(d.error || 'Error al eliminar', 'error'); return; }
+    showToast('Abono eliminado', 'success');
+    if (financiamientoId) {
+      // Refresh the detail modal
+      showRecDetalle(financiamientoId);
+    }
+    if (typeof window.loadFin === 'function') window.loadFin();
+    if (typeof window.loadRec === 'function') window.loadRec();
+    if (typeof window.loadMot === 'function') window.loadMot();
+  } catch (e) {
+    showToast('Error de conexión', 'error');
+    console.error('delAbono:', e);
+  }
+}
+
+// ═══════════════════ MODAL FINANCIAMIENTO ═══════════════════
+
+export function openFinModal(f) {
+  const isEdit = f && f.id;
+  document.getElementById('mfin-title').textContent = isEdit ? 'Editar Financiamiento' : 'Nuevo Financiamiento';
+  document.getElementById('fin-id').value = isEdit ? f.id : '';
+  document.getElementById('f-fecha').value = isEdit ? (f.fecha_contrato || '') : '';
+  document.getElementById('f-numero').value = isEdit ? (f.numero_contrato || '') : '';
+  document.getElementById('f-tipo-contrato').value = isEdit ? (f.tipo_contrato || 'INDIVIDUAL') : 'INDIVIDUAL';
+  document.getElementById('f-modalidad').value = isEdit ? (f.modalidad || 'REEMBOLSABLE') : 'REEMBOLSABLE';
+  document.getElementById('f-origen').value = isEdit ? (f.origen || 'ORDINARIO') : 'ORDINARIO';
+  document.getElementById('f-estado').value = isEdit ? (f.estado || '') : '';
+  document.getElementById('f-municipio').value = isEdit ? (f.municipio || '') : '';
+  document.getElementById('f-parroquia').value = isEdit ? (f.parroquia || '') : '';
+  document.getElementById('f-conppa').value = isEdit ? (f.conppa || '') : '';
+  document.getElementById('f-comunidad').value = isEdit ? (f.comunidad_pesquera || '') : '';
+  document.getElementById('f-nombre-ben').value = isEdit ? (f.nombre_beneficiario || '') : '';
+  document.getElementById('f-cedula-ben').value = isEdit ? (f.cedula_beneficiario || '') : '';
+  document.getElementById('f-tipo-fin').value = isEdit ? (f.tipo_financiamiento || 'PESCA FLUVIAL Y MARITIMA') : 'PESCA FLUVIAL Y MARITIMA';
+  document.getElementById('f-subtipo').value = isEdit ? (f.sub_tipo || 'PESCA ARTESANAL PEQUEÑA ESCALA') : 'PESCA ARTESANAL PEQUEÑA ESCALA';
+  document.getElementById('f-programa').value = isEdit ? (f.programa || 'PESCA SUSTENTABLE') : 'PESCA SUSTENTABLE';
+  document.getElementById('f-descripcion').value = isEdit ? (f.descripcion_insumo || '') : '';
+  document.getElementById('f-cantidad').value = isEdit ? (f.cantidad || '') : '';
+  document.getElementById('f-serial').value = isEdit ? (f.serial_insumo || '') : '';
+  document.getElementById('f-tasa').value = isEdit ? (f.tasa_bcv || '') : '';
+  document.getElementById('f-fecha-tasa').value = isEdit ? (f.fecha_tasa_bcv || '') : '';
+  document.getElementById('f-costo').value = isEdit ? (f.costo_insumos_usd || '') : '';
+  document.getElementById('f-gastos').value = isEdit ? (f.gastos_admin_usd || '') : '';
+  document.getElementById('f-capital').value = isEdit ? (f.monto_capital_usd || '') : '';
+  document.getElementById('f-intereses').value = isEdit ? (f.monto_intereses_usd || '') : '';
+  document.getElementById('f-total').value = isEdit ? (f.monto_total_usd || '') : '';
+  document.getElementById('f-total-cuotas').value = isEdit ? (f.total_cuotas || '') : '';
+  document.getElementById('f-valor-cuota').value = isEdit ? (f.valor_cuota_usd || '') : '';
+  document.getElementById('f-obs').value = isEdit ? (f.observaciones || '') : '';
+  toggleTipoContrato();
+  toggleSubtipoOtro();
+  openModal('modal-fin');
+}
+
+export function toggleTipoContrato() {
+  const tipo = document.getElementById('f-tipo-contrato').value;
+  document.getElementById('f-seccion-integrantes').style.display =
+    (tipo === 'COLECTIVO' || tipo === 'GRUPO SOLIDARIO') ? '' : 'none';
+}
+
+export function toggleSubtipoOtro() {
+  const val = document.getElementById('f-subtipo').value;
+  document.getElementById('f-subtipo-otro').style.display =
+    val === 'OTRO (ESPECIFICAR)' ? '' : 'none';
+}
+
+export function agregarIntegranteFila() {
+  const container = document.getElementById('f-integrantes-lista');
+  const idx = container.children.length;
+  const row = document.createElement('div');
+  row.className = 'form-grid cols3';
+  row.style.gap = '8px';
+  row.style.alignItems = 'end';
+  row.innerHTML = `
+    <div class="form-group"><label>Nombre</label><input type="text" class="int-nombre" data-idx="${idx}"></div>
+    <div class="form-group"><label>Cédula</label><input type="text" class="int-cedula" data-idx="${idx}"></div>
+    <div class="form-group"><label>Teléfono</label><input type="text" class="int-telefono" data-idx="${idx}"></div>
+    <div class="form-group"><label>Sexo</label><select class="int-sexo" data-idx="${idx}"><option value="">—</option><option>Masculino</option><option>Femenino</option></select></div>
+    <div class="form-group"><label>Monto Individual ($)</label><input type="number" class="int-monto" data-idx="${idx}" step="0.01" min="0"></div>
+    <div class="form-group"><label>Obs</label><input type="text" class="int-obs" data-idx="${idx}"></div>
+    <div class="form-group"><button type="button" class="btn btn-sm btn-red" onclick="this.closest('.form-grid').remove()">✕</button></div>
+  `;
+  container.appendChild(row);
+}
+
+export async function saveFin() {
+  const id = document.getElementById('fin-id').value;
+  const isEdit = !!id;
+
+  // Collect artes checkboxes
+  const artes = [];
+  document.querySelectorAll('input[name="f-artes-cb"]:checked').forEach(cb => artes.push(cb.value));
+
+  // Collect integrantes
+  const integrantes = [];
+  document.querySelectorAll('#f-integrantes-lista .form-grid').forEach(row => {
+    const nombre = row.querySelector('.int-nombre')?.value;
+    if (nombre) {
+      integrantes.push({
+        nombre,
+        cedula: row.querySelector('.int-cedula')?.value || '',
+        telefono: row.querySelector('.int-telefono')?.value || '',
+        sexo: row.querySelector('.int-sexo')?.value || '',
+        monto_individual: parseFloat(row.querySelector('.int-monto')?.value) || 0,
+        observaciones: row.querySelector('.int-obs')?.value || ''
+      });
+    }
+  });
+
+  const payload = {
+    fecha_contrato: document.getElementById('f-fecha').value,
+    numero_contrato: document.getElementById('f-numero').value,
+    tipo_contrato: document.getElementById('f-tipo-contrato').value,
+    modalidad: document.getElementById('f-modalidad').value,
+    origen: document.getElementById('f-origen').value,
+    estado: document.getElementById('f-estado').value,
+    municipio: document.getElementById('f-municipio').value,
+    parroquia: document.getElementById('f-parroquia').value,
+    conppa: document.getElementById('f-conppa').value,
+    comunidad_pesquera: document.getElementById('f-comunidad').value,
+    nombre_beneficiario: document.getElementById('f-nombre-ben').value,
+    cedula_beneficiario: document.getElementById('f-cedula-ben').value,
+    tipo_financiamiento: document.getElementById('f-tipo-fin').value,
+    sub_tipo: document.getElementById('f-subtipo').value,
+    sub_tipo_otro: document.getElementById('f-subtipo-otro').value,
+    artes_de_pesca: artes.join(', '),
+    programa: document.getElementById('f-programa').value,
+    descripcion_insumo: document.getElementById('f-descripcion').value,
+    cantidad: parseInt(document.getElementById('f-cantidad').value) || 0,
+    serial_insumo: document.getElementById('f-serial').value,
+    tasa_bcv: parseFloat(document.getElementById('f-tasa').value) || 0,
+    fecha_tasa_bcv: document.getElementById('f-fecha-tasa').value,
+    costo_insumos_usd: parseFloat(document.getElementById('f-costo').value) || 0,
+    gastos_admin_usd: parseFloat(document.getElementById('f-gastos').value) || 0,
+    monto_capital_usd: parseFloat(document.getElementById('f-capital').value) || 0,
+    monto_intereses_usd: parseFloat(document.getElementById('f-intereses').value) || 0,
+    monto_total_usd: parseFloat(document.getElementById('f-total').value) || 0,
+    total_cuotas: parseInt(document.getElementById('f-total-cuotas').value) || 0,
+    valor_cuota_usd: parseFloat(document.getElementById('f-valor-cuota').value) || 0,
+    observaciones: document.getElementById('f-obs').value,
+    integrantes
+  };
+
+  if (!payload.numero_contrato) { showToast('Ingrese el número de contrato', 'error'); return; }
+  if (!payload.nombre_beneficiario) { showToast('Ingrese el beneficiario', 'error'); return; }
+
+  try {
+    const url = isEdit ? '/fonpesca/api/financiamientos/' + id : '/fonpesca/api/financiamientos';
+    const r = await apiFetch(url, {
+      method: isEdit ? 'PUT' : 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!r.ok) { showToast(d.error || 'Error al guardar', 'error'); return; }
+    showToast(isEdit ? 'Financiamiento actualizado' : 'Financiamiento creado', 'success');
+    closeModal('modal-fin');
+    if (typeof window.loadFin === 'function') window.loadFin();
+  } catch (e) {
+    showToast('Error de conexión', 'error');
+    console.error('saveFin:', e);
+  }
+}
+
+export function calcMontos() {
+  const costo = parseFloat(document.getElementById('f-costo').value) || 0;
+  const gastos = parseFloat(document.getElementById('f-gastos').value) || 0;
+  const capital = parseFloat(document.getElementById('f-capital').value) || 0;
+  const intereses = parseFloat(document.getElementById('f-intereses').value) || 0;
+  const total = costo + gastos + capital;
+  const totalConIntereses = total * (1 + intereses / 100);
+  document.getElementById('f-total').value = totalConIntereses.toFixed(2);
+  calcCuota();
+}
+
+export function calcCuota() {
+  const total = parseFloat(document.getElementById('f-total').value) || 0;
+  const cuotas = parseInt(document.getElementById('f-total-cuotas').value) || 0;
+  document.getElementById('f-valor-cuota').value = cuotas > 0 ? (total / cuotas).toFixed(2) : '';
+}
+
+// ═══════════════════ MODAL TOTAL RECAUDADO ═══════════════════
+
+export function showModalTotalRec() {
+  const now = new Date();
+  const mesSel = document.getElementById('tot-mes');
+  const anioSel = document.getElementById('tot-anio');
+  if (mesSel) mesSel.value = String(now.getMonth() + 1).padStart(2, '0');
+  if (anioSel) anioSel.value = now.getFullYear();
+  updateTotalRecModal();
+  openModal('modal-total-rec');
+}
+
+export async function updateTotalRecModal() {
+  const mes = document.getElementById('tot-mes')?.value;
+  const anio = document.getElementById('tot-anio')?.value;
+  const body = document.getElementById('tot-rec-body');
+  if (!body) return;
+  body.innerHTML = '<div class="loading">Calculando...</div>';
+  try {
+    const r = await apiFetch(`/fonpesca/api/recuperacion/total?mes=${mes}&anio=${anio}`);
+    const d = await r.json();
+    body.innerHTML = `
+      <div style="text-align:center;padding:12px 0">
+        <div style="font-size:14px;color:var(--text2)">Total Recaudado</div>
+        <div style="font-size:32px;font-weight:700;color:var(--gold);margin:8px 0">$${fmt(d.total_usd || 0)}</div>
+        <div style="font-size:13px;color:var(--text2)">${fmt(d.total_bs || 0, 0)} Bs (Tasa: ${fmt(d.tasa_promedio || 0)})</div>
+      </div>
+    `;
+  } catch (e) {
+    body.innerHTML = '<p style="color:var(--red)">Error al calcular</p>';
+  }
+}
+
+// ═══════════════════ DETALLE (placeholder) ═══════════════════
+// showDetail is defined in financiamientos.js and set to window there
+
+// ═══════════════════ EXPORTAR FINANCIAMIENTOS ═══════════════════
+
+export function exportarFinanciamientos() {
+  const q         = document.getElementById('fin-search')?.value || '';
+  const estado    = document.getElementById('fin-estado')?.value || '';
+  const municipio = document.getElementById('fin-municipio')?.value || '';
+  const conppa    = document.getElementById('fin-conppa')?.value || '';
+  const modalidad = document.getElementById('fin-modalidad')?.value || '';
+  const anio      = document.getElementById('fin-anio')?.value || '';
+  const params = new URLSearchParams({ q, estado, municipio, conppa, modalidad, anio });
+  window.location.href = '/fonpesca/api/reportes/exportar/financiamientos?' + params.toString();
+}
+
+// ═══════════════════ REPORTE MENSUAL ═══════════════════
+
+export async function loadReporteMensual() {
+  const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || new Date().getMonth().toString().padStart(2, '0');
+  const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || new Date().getFullYear().toString();
+  try {
+    const r = await apiFetch(`/fonpesca/api/reportes/reporte/mensual?mes=${mes}&anio=${anio}`);
+    const d = await r.json();
+    const tbody = document.getElementById('reporte-mensual-body');
+    if (!tbody) return;
+    if (!d.data || d.data.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text2)">Sin datos para este período</td></tr>';
+      return;
+    }
+    tbody.innerHTML = d.data.map(r => `
+      <tr>
+        <td>${escapeHTML(r.estado)}</td>
+        <td>${fmt(r.monto_recuperado_usd)}</td>
+        <td>${r.num_pagos}</td>
+        <td>${r.contratos_atendidos}</td>
+        <td>${fmt(r.monto_meta)}</td>
+      </tr>
+    `).join('');
+    const tfoot = document.getElementById('reporte-mensual-total');
+    if (tfoot) {
+      tfoot.innerHTML = `<strong>TOTAL:</strong> $${fmt(d.total_usd)} | Pagos: ${d.total_pagos} | Meta: $${fmt(d.total_meta)}`;
+    }
+  } catch (e) {
+    showToast('Error cargando reporte mensual', 'error');
+  }
+}
+
+// ═══════════════════ CONFIGURAR METAS ═══════════════════
+
+export function toggleConfigMetas() {
+  const el = document.getElementById('modal-metas');
+  if (el) {
+    el.style.display = el.style.display === 'none' || !el.style.display ? 'flex' : 'none';
+  }
+}
+
+// ═══════════════════ GUARDAR METAS ═══════════════════
+
+export async function saveMetas() {
+  const mesEl  = document.getElementById('meta-mes');
+  const anioEl = document.getElementById('meta-anio');
+  const mes  = mesEl?.value;
+  const anio = anioEl?.value;
+  if (!mes || !anio) { showToast('Seleccione período', 'error'); return; }
+  const inputs = document.querySelectorAll('#meta-inputs-grid input[data-estado]');
+  const metas = {};
+  inputs.forEach(inp => { metas[inp.dataset.estado] = parseFloat(inp.value) || 0; });
+  try {
+    const r = await apiFetch('/fonpesca/api/reportes/metas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mes, anio, metas })
+    });
+    if (r.ok) {
+      showToast('Metas guardadas correctamente');
+      toggleConfigMetas();
+    } else {
+      showToast('Error guardando metas', 'error');
+    }
+  } catch (e) {
+    showToast('Error de red', 'error');
+  }
+}

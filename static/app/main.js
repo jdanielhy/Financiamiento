@@ -3,10 +3,17 @@
 import { apiFetch, getCsrfToken } from './api.js';
 import { escapeHTML, fmt, debounce, populateEstados, formatDate, getMesNombre, badge, badgeCuota, badgeRol, badgeSol, ESTADOS } from './utils.js';
 import { showToast, openModal, closeModal, renderPag, showPage, toggleSubmenu, showEmptyState } from './ui.js';
-import { loadGeo, loadMunicipios, loadConppas } from './geo.js';
+import { loadMunicipios, loadConppas } from './geo.js';
 import { initAutocompleteBen, seleccionarBenAC, autocompleteIntegrante, seleccionarIntegranteAC } from './autocomplete.js';
 import { renderReporteChart, exportarReporteExcel, setReporteData, setChartInstance, getReporteData } from './chart.js';
 import { state, setME } from './state.js';
+import {
+  showRecDetalle, openAbono, saveAbono, delAbono, calcAbono,
+  onMetodoPagoChange, openFinModal, toggleTipoContrato, toggleSubtipoOtro,
+  agregarIntegranteFila, saveFin, calcMontos, calcCuota,
+  showModalTotalRec, updateTotalRecModal,
+  exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas
+} from './globals.js';
 
 // Re-export for global access (inline handlers)
 window.escapeHTML = escapeHTML;
@@ -28,6 +35,27 @@ window.loadConppas = loadConppas;
 window.seleccionarBenAC = seleccionarBenAC;
 window.autocompleteIntegrante = autocompleteIntegrante;
 window.seleccionarIntegranteAC = seleccionarIntegranteAC;
+
+// Global functions from globals.js
+window.showRecDetalle       = showRecDetalle;
+window.openAbono            = openAbono;
+window.saveAbono            = saveAbono;
+window.delAbono             = delAbono;
+window.calcAbono            = calcAbono;
+window.onMetodoPagoChange   = onMetodoPagoChange;
+window.openFinModal         = openFinModal;
+window.toggleTipoContrato   = toggleTipoContrato;
+window.toggleSubtipoOtro    = toggleSubtipoOtro;
+window.agregarIntegranteFila = agregarIntegranteFila;
+window.saveFin              = saveFin;
+window.calcMontos           = calcMontos;
+window.calcCuota            = calcCuota;
+window.showModalTotalRec    = showModalTotalRec;
+window.updateTotalRecModal  = updateTotalRecModal;
+window.exportarFinanciamientos = exportarFinanciamientos;
+window.loadReporteMensual   = loadReporteMensual;
+window.toggleConfigMetas    = toggleConfigMetas;
+window.saveMetas            = saveMetas;
 
 // API fetch helper
 window.apiFetch = apiFetch;
@@ -110,6 +138,8 @@ const loaders = {
   usuarios: () => loadPageModule('usuarios').then(m => m.loadUsers?.()),
   logs: () => loadPageModule('logs').then(m => m.loadLogs?.())
 };
+
+window.__loaders = loaders;
 
 window.loadFin = () => loaders.financiamientos();
 window.loadRec = () => loaders.recuperacion();

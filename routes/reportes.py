@@ -35,17 +35,37 @@ def rec_detalle_contrato(cuota_id):
 @login_required
 def resumen():
     conn = get_db()
-    estados = conn.execute(
-        """SELECT estado, COUNT(*) AS total_contratos,
-               COUNT(DISTINCT cedula_beneficiario) AS beneficiarios,
-               SUM(CASE WHEN modalidad='REEMBOLSABLE'    THEN 1 ELSE 0 END) AS reembolsables,
-               SUM(CASE WHEN modalidad='NO REEMBOLSABLE' THEN 1 ELSE 0 END) AS no_reembolsables,
-               SUM(CASE WHEN modalidad='DONACIÓN'        THEN 1 ELSE 0 END) AS donaciones,
-               ROUND(SUM(COALESCE(monto_total_usd,0))::numeric,2) AS monto_total
-           FROM financiamientos
-           WHERE estado IS NOT NULL
-           GROUP BY estado ORDER BY monto_total DESC"""
-    ).fetchall()
+
+    ESTADOS_VE = [
+        'AMAZONAS','ANZOÁTEGUI','APURE','ARAGUA','BARINAS','BOLÍVAR',
+        'CARABOBO','COJEDES','DELTA AMACURO','DISTRITO CAPITAL','FALCÓN',
+        'GUÁRICO','LA GUAIRA','LARA','MÉRIDA','MIRANDA','MONAGAS',
+        'NUEVA ESPARTA','PORTUGUESA','SUCRE','TÁCHIRA','YARACUY','ZULIA',
+    ]
+    estados = conn.execute(f"""
+        SELECT e.estado,
+               COALESCE(f.total_contratos, 0)   AS total_contratos,
+               COALESCE(f.beneficiarios, 0)      AS beneficiarios,
+               COALESCE(f.reembolsables, 0)      AS reembolsables,
+               COALESCE(f.no_reembolsables, 0)   AS no_reembolsables,
+               COALESCE(f.donaciones, 0)         AS donaciones,
+               COALESCE(f.monto_total, 0)        AS monto_total
+        FROM (VALUES {','.join(['(%s)'] * len(ESTADOS_VE))}) AS e(estado)
+        LEFT JOIN (
+            SELECT estado,
+                   COUNT(*) AS total_contratos,
+                   COUNT(DISTINCT cedula_beneficiario) AS beneficiarios,
+                   SUM(CASE WHEN modalidad='REEMBOLSABLE'    THEN 1 ELSE 0 END) AS reembolsables,
+                   SUM(CASE WHEN modalidad='NO REEMBOLSABLE' THEN 1 ELSE 0 END) AS no_reembolsables,
+                   SUM(CASE WHEN modalidad='DONACIÓN'        THEN 1 ELSE 0 END) AS donaciones,
+                   ROUND(SUM(COALESCE(monto_total_usd,0))::numeric,2) AS monto_total
+            FROM financiamientos
+            WHERE estado IS NOT NULL
+            GROUP BY estado
+        ) f ON f.estado = e.estado
+        ORDER BY monto_total DESC
+    """, ESTADOS_VE).fetchall()
+
     pend = conn.execute(
         """SELECT f.estado,
                COUNT(*) AS cuotas_pendientes,

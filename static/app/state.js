@@ -29,3 +29,11 @@ export function setME(user) {
 export function getME() {
   return state.ME;
 }
+
+export function setFinPage(p) {
+  state.finPage = p;
+}
+
+export function getFinPage() {
+  return state.finPage;
+}
