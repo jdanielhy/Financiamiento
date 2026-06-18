@@ -35,11 +35,23 @@
 - [x] `financiamientos.js`: importa `openFinModal` de globals.js (no modals.js) + añadido `badgeCuota`
 - [x] esbuild bundle: 90.2kb, todas las funciones verificadas en output
 
+### init() reestructurado (nav items fix)
+- [x] `init()` en `main.js` dividido en 4 bloques independientes:
+  - **BLOCK 1**: Autenticación → si falla, redirect a login
+  - **BLOCK 2**: Nav/permisos → si falla, solo loguea error (NO redirect)
+  - **BLOCK 3**: Datos dashboard → si falla, solo loguea error
+  - **BLOCK 4**: Autocomplete → si falla, solo loguea error
+- [x] Garantiza que "Usuarios"/"Auditoría" se muestran después de auth exitoso
+- [x] Errores de carga de datos ya NO redirigen a login
+- [x] esbuild bundle reconstruido: 90.4kb
+
 ### Verificación
 - [x] 19/19 tests pasan
 - [x] Todas las API endpoints funcionando con autenticación
 - [x] 24 estados garantizados en `/resumen`
 - [x] Navegación entre páginas carga datos correctamente
+- [x] `/api/me` devuelve permisos `usuarios` y `logs` para admin
+- [x] HTML tiene nav items con `style="display:none"`, JS los muestra
 
 ---
 

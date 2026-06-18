@@ -152,13 +152,22 @@ window.loadDashboard = () => loaders.dashboard();
 window.loadResumen = () => loaders.resumen();
 
 async function init() {
+  // BLOCK 1: Authentication — redirect on failure
+  let me;
   try {
     const r = await apiFetch('/fonpesca/api/me');
     if (!r.ok) { window.location.href = '/fonpesca/login'; return; }
-    const me = await r.json();
+    me = await r.json();
     setME(me);
     window.ME = me;
-    
+  } catch (e) {
+    console.error('Auth failed:', e);
+    window.location.href = '/fonpesca/login';
+    return;
+  }
+
+  // BLOCK 2: UI setup (nav, permissions) — never redirects
+  try {
     document.getElementById('sb-nombre').textContent = me.nombre;
     document.getElementById('sb-rol').textContent    = me.rol;
 
@@ -179,14 +188,24 @@ async function init() {
       const b = document.getElementById('btn-nueva-solicitud');
       if (b) b.style.display = '';
     }
-    
+  } catch (e) {
+    console.error('UI setup error:', e);
+  }
+
+  // BLOCK 3: Data loading — never redirects
+  try {
     populateEstados();
     await loadAnios();
     await loadDashboard();
+  } catch (e) {
+    console.error('Dashboard load error:', e);
+  }
+
+  // BLOCK 4: Autocomplete init — never redirects
+  try {
     await initAutocompleteBen();
   } catch (e) {
-    console.error('Init error:', e);
-    window.location.href = '/fonpesca/login';
+    console.error('Autocomplete init error:', e);
   }
 }
 
