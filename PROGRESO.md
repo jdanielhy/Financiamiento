@@ -57,23 +57,26 @@
 
 ---
 
-## PENDIENTE
+## FASE 8 — ORGANIZACIÓN ✅ COMPLETADA
+- [x] `db/importer.py` verificado — funciona correctamente como módulo
+- [x] Archivos innecesarios movidos a `"No necesario para desplegar/"` (40+ archivos)
+- [x] `.gitignore` actualizado (excluye data/*.csv, *.log, No necesario/)
+- [x] Commit inicial: `dd779d4` — 53 archivos, 6152 inserciones
 
-### 🔧 Importar a `db/importer.py`
-- [ ] Aplicar correcciones de path y mapping a `db/importer.py` (standalone module)
-- [ ] Asegurar que funciona tanto como script independiente como módulo importado
+---
 
-### 📁 Organización del proyecto
-- [ ] Mover archivos innecesarios a carpeta `"No necesario para desplegar"`
-  - `_graph_pipeline.py`, `_analyze_src.txt`, `_build_src.txt`, `_cluster_src.txt`, `_export_src.txt`, `_report_src.txt`
-  - `.graphify_*`, `cookies.txt`, `obsidian_context.md`
-  - `FORMATO FINIQUITO 2026.docx`, `Iniciar conversación con el asistente.md`
-  - `DOCUMENTACION.md`, `progress.md` (antiguo)
-  - Temp test scripts, `check_db.py`, `graphify-out/`
-  - `package.json`, `package-lock.json`
+## ESTADO FINAL: ✅ PROYECTO COMPLETADO
 
-### 🔄 Commit final
-- [ ] Commit de todos los cambios en un solo commit limpio
+### Métricas del proyecto
+| Métrica | Valor |
+|---------|-------|
+| Tests | 19/19 ✅ |
+| Beneficiarios | 4,003 |
+| Financiamientos | 3,747 |
+| Cuotas | 1,681 |
+| Errores importación | 0 |
+| Archivos commit | 53 |
+| Líneas de código | ~6,152 |
 
 ---
 
@@ -83,8 +86,8 @@
 | `db/connection.py` | ConnWrapper, ThreadedConnectionPool, get_db/close_db |
 | `db/schema.py` | DDL PostgreSQL (10 tablas) |
 | `db/queries.py` | build_rec_query, calculate_deuda_total |
-| `db/importer.py` | Importador CSV (pendiente correcciones) |
+| `db/importer.py` | Importador CSV (funcional) |
 | `app_factory.py` | Flask app, CSRF, rate limiter, admin seed |
 | `run_local.py` | Waitress launcher (port 5000) |
-| `C:\Temp\opencode\run_import.py` | Importador CSV funcional (corregido) |
-| `C:\Temp\opencode\test_full_api.py` | Test completo de API autenticada |
+| `Dockerfile` | Multi-stage build para Docker |
+| `docker-compose.yml` | PostgreSQL + Flask service |
