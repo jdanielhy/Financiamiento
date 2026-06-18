@@ -1,0 +1,145 @@
+import logging
+from flask import Blueprint, request, jsonify, session
+from db.connection import get_db
+from utils.security import login_required, require_perm, log_action
+from services.payment_service import registrar_abono_service
+from db.queries import build_rec_query
+
+logger = logging.getLogger(__name__)
+
+pagos_bp = Blueprint('pagos', __name__)
+
+@pagos_bp.route('/abonos', methods=['POST'])
+@require_perm('abonos_write')
+def registrar_abono():
+    d         = request.json
+    cuota_id  = d.get('cuota_id')
+    monto_bs  = float(d.get('monto_bs_abonado', 0))
+    tasa      = float(d.get('tasa_bcv_dia', 0))
+
+    if not cuota_id or monto_bs <= 0 or tasa <= 0:
+        return jsonify({'error': 'Datos incompletos o invalidos'}), 400
+
+    user_id = session.get('user_id')
+    res, err, status = registrar_abono_service(cuota_id, monto_bs, tasa, user_id, d)
+    
+    if err:
+        return jsonify({'error': err}), status
+    
+    log_action('REGISTRAR_ABONO', res['log_msg'], 'recuperacion')
+    return jsonify({
+        'ok': res['ok'],
+        'monto_usd': res['monto_usd'],
+        'cuotas_afectadas': res['cuotas_afectadas']
+    })
+
+@pagos_bp.route('/abonos/<int:abono_id>', methods=['DELETE'])
+@require_perm('abonos_write')
+def eliminar_abono(abono_id):
+    conn = get_db()
+    try:
+        p = conn.execute(
+            "SELECT * FROM pagos_detallados WHERE id=%s", (abono_id,)
+        ).fetchone()
+        if not p:
+            return jsonify({'error': 'No encontrado'}), 404
+
+        cuota_id = p['cuota_id']
+        conn.execute("DELETE FROM pagos_detallados WHERE id=%s", (abono_id,))
+
+        cuota = conn.execute("SELECT monto_cuota FROM cuotas WHERE id=%s", (cuota_id,)).fetchone()
+        if cuota:
+            nuevo_total = round(
+                conn.execute(
+                    "SELECT COALESCE(SUM(monto_usd_abonado), 0) FROM pagos_detallados WHERE cuota_id=%s",
+                    (cuota_id,)
+                ).fetchone()[0], 4
+            )
+            monto_cuota_val = float(cuota['monto_cuota'] or 0)
+            if nuevo_total >= monto_cuota_val and monto_cuota_val > 0:
+                nuevo_estado = 'Pagada'
+            elif nuevo_total > 0:
+                nuevo_estado = 'Abonada'
+            else:
+                nuevo_estado = 'Pendiente'
+            conn.execute(
+                "UPDATE cuotas SET estado_cuota=%s, modificado=CURRENT_TIMESTAMP WHERE id=%s",
+                (nuevo_estado, cuota_id)
+            )
+
+        conn.commit()
+        log_action('ELIMINAR_ABONO', f"ID abono: {abono_id}", 'recuperacion')
+        return jsonify({'ok': True})
+    except Exception as e:
+        conn.rollback()
+        logger.error("eliminar_abono: %s", e)
+        return jsonify({'error': 'Error al eliminar abono'}), 500
+
+
+
+@pagos_bp.route('/cuotas/pendientes', methods=['GET'])
+@login_required
+def cuotas_pendientes():
+    estado       = request.args.get('estado', '')
+    municipio    = request.args.get('municipio', '')
+    conppa       = request.args.get('conppa', '')
+    q            = request.args.get('q', '')
+    estado_cuota = request.args.get('estado_cuota', '')
+    mes_pago     = request.args.get('mes_pago', '')
+    anio_pago    = request.args.get('anio_pago', '')
+    motores      = request.args.get('motores', 'false').lower() == 'true'
+
+    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota)
+    conn = get_db()
+    rows = conn.execute(sql, params).fetchall()
+    data = [dict(r) for r in rows]
+    
+    # Calcular deuda_total en Python (evita window function costosa)
+    from db.queries import calculate_deuda_total
+    deuda_map = calculate_deuda_total(data)
+    for row in data:
+        fid = row.get('financiamiento_id')
+        row['deuda_total'] = deuda_map.get(fid, 0)
+    
+    return jsonify(data)
+
+@pagos_bp.route('/municipios', methods=['GET'])
+@login_required
+def get_municipios():
+    estado = request.args.get('estado', '')
+    conn = get_db()
+    sql = "SELECT DISTINCT municipio FROM financiamientos WHERE municipio IS NOT NULL"
+    params = []
+    if estado:
+        sql += " AND estado=%s"
+        params.append(estado)
+    rows = conn.execute(sql + " ORDER BY municipio", params).fetchall()
+    return jsonify([r[0] for r in rows if r[0]])
+
+@pagos_bp.route('/conppas', methods=['GET'])
+@login_required
+def get_conppas():
+    estado = request.args.get('estado', '')
+    municipio = request.args.get('municipio', '')
+    conn = get_db()
+    sql = "SELECT DISTINCT conppa FROM financiamientos WHERE conppa IS NOT NULL"
+    params = []
+    if estado:
+        sql += " AND estado=%s"
+        params.append(estado)
+    if municipio:
+        sql += " AND municipio=%s"
+        params.append(municipio)
+    rows = conn.execute(sql + " ORDER BY conppa", params).fetchall()
+    return jsonify([r[0] for r in rows if r[0]])
+
+@pagos_bp.route('/anios', methods=['GET'])
+@login_required
+def get_anios():
+    conn = get_db()
+    rows = conn.execute("""
+        SELECT DISTINCT COALESCE(NULLIF(anio,''), to_char(NULLIF(fecha_contrato,'')::timestamp,'YYYY'), to_char(creado::timestamp,'YYYY')) AS year
+        FROM financiamientos
+        ORDER BY year DESC
+    """).fetchall()
+    return jsonify([r[0] for r in rows if r[0]])

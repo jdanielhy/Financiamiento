@@ -1,0 +1,366 @@
+import logging
+from datetime import datetime
+import calendar
+from flask import Blueprint, request, jsonify, current_app
+from db.connection import get_db
+from utils.security import login_required, require_perm, log_action
+
+
+def _add_months(source_date, months):
+    """Suma meses a una fecha evitando días inválidos (ej. 31->30/28)."""
+    month = source_date.month - 1 + months
+    year = source_date.year + month // 12
+    month = month % 12 + 1
+    day = min(source_date.day, calendar.monthrange(year, month)[1])
+    return source_date.replace(year=year, month=month, day=day)
+
+
+def _calcular_fechas_cuotas(fecha_contrato, total_cuotas):
+    """Retorna lista de fechas de cuota: cuota i vence i meses después del contrato."""
+    if not fecha_contrato:
+        return [None] * total_cuotas
+    try:
+        base = datetime.strptime(fecha_contrato[:10], '%Y-%m-%d').date()
+    except (ValueError, TypeError):
+        return [None] * total_cuotas
+    return [(_add_months(base, i)).strftime('%Y-%m-%d') for i in range(1, total_cuotas + 1)]
+
+
+def _sync_beneficiario(conn, cedula, nombre=''):
+    """Crea un beneficiario si no existe por cédula. Retorna el id o None."""
+    if not cedula:
+        return None
+    existing = conn.execute(
+        'SELECT id FROM beneficiarios WHERE cedula=%s', (cedula,)
+    ).fetchone()
+    if existing:
+        return existing[0]
+    c = conn.cursor()
+    c.execute(
+        'INSERT INTO beneficiarios (nombre, cedula) VALUES (%s, %s) RETURNING id',
+        (nombre, cedula)
+    )
+    return c.fetchone()[0]
+
+
+logger = logging.getLogger(__name__)
+
+financiamientos_bp = Blueprint('financiamientos', __name__)
+
+@financiamientos_bp.route('', methods=['GET'])
+@login_required
+def get_financiamientos():
+    q         = request.args.get('q', '')
+    estado    = request.args.get('estado', '')
+    municipio = request.args.get('municipio', '')
+    conppa    = request.args.get('conppa', '')
+    modalidad = request.args.get('modalidad', '')
+    anio      = request.args.get('anio', '')
+    page      = int(request.args.get('page', 1))
+    per_page  = int(request.args.get('per_page', 50))
+    offset    = (page - 1) * per_page
+    conn = get_db()
+    filters, params = [], []
+    if q:
+        filters.append(
+            "(nombre_beneficiario LIKE %s OR numero_contrato LIKE %s OR cedula_beneficiario LIKE %s)"
+        )
+        params += [f'%{q}%', f'%{q}%', f'%{q}%']
+    if estado:    filters.append("estado=%s");         params.append(estado)
+    if municipio: filters.append("municipio LIKE %s"); params.append(f'%{municipio}%')
+    if conppa:    filters.append("conppa LIKE %s");    params.append(f'%{conppa}%')
+    if modalidad: filters.append("modalidad=%s");      params.append(modalidad)
+    if anio:      filters.append("anio=%s");           params.append(anio)
+    where = ("WHERE " + " AND ".join(filters)) if filters else ""
+    total = conn.execute(
+        f"SELECT COUNT(*) FROM financiamientos {where}", params
+    ).fetchone()[0]
+    rows = conn.execute(
+        f"SELECT * FROM financiamientos {where} "
+        "ORDER BY fecha_contrato DESC LIMIT %s OFFSET %s",
+        params + [per_page, offset]
+    ).fetchall()
+    return jsonify({'total': total, 'data': [dict(r) for r in rows]})
+
+@financiamientos_bp.route('/<int:fid>', methods=['GET'])
+@login_required
+def get_financiamiento(fid):
+    """Obtiene financiamiento con cuotas, pagos e integrantes en una sola query con JSON_AGG."""
+    conn = get_db()
+    bs_col = current_app.config.get('PAGOS_BS_COL', 'monto_bs_abonado')
+
+    # Single query with JSON_AGG for all related data
+    sql = f"""
+        SELECT 
+            f.*,
+            COALESCE((
+                SELECT json_agg(cuota ORDER BY cuota.numero_cuota)
+                FROM (
+                    SELECT 
+                        c.id, c.numero_cuota, c.fecha_cuota, c.monto_cuota,
+                        c.estado_cuota, c.observaciones, c.modificado,
+                        COALESCE(SUM(p.monto_usd_abonado),0) AS total_abonado,
+                        COALESCE(SUM(p.{bs_col}),0) AS total_abonado_bs,
+                        COALESCE(c.monto_cuota,0) - COALESCE(SUM(p.monto_usd_abonado),0) AS saldo_pendiente,
+                        CASE
+                            WHEN COALESCE(SUM(p.monto_usd_abonado),0) = 0 THEN 'Pendiente'
+                            WHEN COALESCE(SUM(p.monto_usd_abonado),0) >= COALESCE(c.monto_cuota,0) THEN 'Pagada'
+                            ELSE 'Abonada'
+                        END AS estado_cuota_calc,
+                        (
+                            SELECT json_agg(pago ORDER BY pago.fecha_pago DESC, pago.id DESC)
+                            FROM (
+                                SELECT 
+                                    p.id, p.cuota_id, p.{bs_col} AS monto_bs_abonado,
+                                    p.tasa_bcv_dia, p.monto_usd_abonado, p.fecha_pago,
+                                    p.metodo_pago, p.numero_referencia, p.observaciones,
+                                    p.registrado_por, p.creado,
+                                    u.nombre_completo AS registrado_nombre
+                                FROM pagos_detallados p
+                                LEFT JOIN usuarios u ON u.id = p.registrado_por
+                                WHERE p.cuota_id = c.id
+                            ) pago
+                        ) AS pagos
+                    FROM cuotas c
+                    LEFT JOIN pagos_detallados p ON p.cuota_id = c.id
+                    WHERE c.financiamiento_id = f.id
+                    GROUP BY c.id
+                ) cuota
+            ), '[]'::json) AS cuotas,
+            COALESCE((
+                SELECT json_agg(i ORDER BY i.id)
+                FROM financiamiento_integrantes i
+                WHERE i.financiamiento_id = f.id
+            ), '[]'::json) AS integrantes
+        FROM financiamientos f
+        WHERE f.id = %s
+    """
+    row = conn.execute(sql, (fid,)).fetchone()
+    if not row:
+        return ('', 404)
+
+    r = dict(row)
+    # Asegurar estado_cuota en cada cuota (fallback a estado_cuota_calc)
+    for c in r.get('cuotas', []) or []:
+        if c.get('estado_cuota') is None:
+            c['estado_cuota'] = c.get('estado_cuota_calc', 'Pendiente')
+
+    return jsonify({
+        'financiamiento': r,
+        'cuotas': r.get('cuotas', []),
+        'pagos': [],  # Incluidos dentro de cada cuota
+        'integrantes': r.get('integrantes', [])
+    })
+
+@financiamientos_bp.route('/detalle-contrato/<int:cuota_id>', methods=['GET'])
+@login_required
+def rec_detalle_contrato(cuota_id):
+    conn = get_db()
+    cuota_row = conn.execute(
+        "SELECT financiamiento_id FROM cuotas WHERE id=%s", (cuota_id,)
+    ).fetchone()
+    if not cuota_row:
+        return ('', 404)
+    return get_financiamiento(cuota_row['financiamiento_id'])
+
+@financiamientos_bp.route('/<int:fid>', methods=['DELETE'])
+@require_perm('fin_write')
+def delete_financiamiento(fid):
+    conn = get_db()
+    try:
+        conn.execute("DELETE FROM pagos_detallados WHERE cuota_id IN (SELECT id FROM cuotas WHERE financiamiento_id=%s)", (fid,))
+        conn.execute("DELETE FROM financiamiento_integrantes WHERE financiamiento_id=%s", (fid,))
+        conn.execute("DELETE FROM cuotas WHERE financiamiento_id=%s", (fid,))
+        conn.execute("DELETE FROM financiamientos WHERE id=%s", (fid,))
+        conn.commit()
+        log_action('ELIMINAR_FINANCIAMIENTO', f"ID: {fid}", 'financiamientos')
+        return jsonify({'ok': True})
+    except Exception as e:
+        conn.rollback()
+        logger.error("delete_financiamiento: %s", e)
+        return jsonify({'error': 'No se pudo eliminar el financiamiento'}), 500
+
+@financiamientos_bp.route('', methods=['POST'])
+@require_perm('fin_write')
+def create_financiamiento():
+    d = request.json
+    required = ['numero_contrato', 'cedula_beneficiario', 'nombre_beneficiario', 'modalidad', 'monto_total_usd', 'total_cuotas']
+    missing = [f for f in required if not d.get(f)]
+    if missing:
+        return jsonify({'error': f'Faltan campos obligatorios: {", ".join(missing)}'}), 400
+    if not d.get('anio') and d.get('fecha_contrato'):
+        d['anio'] = d['fecha_contrato'][:4]
+    conn = get_db()
+    try:
+        c = conn.cursor()
+        ben_id = _sync_beneficiario(conn, d.get('cedula_beneficiario'), d.get('nombre_beneficiario'))
+        c.execute(
+            '''INSERT INTO financiamientos
+               (anio,fecha_contrato,tipo_contrato,numero_contrato,estado,municipio,parroquia,
+                conppa,comunidad_pesquera,nombre_beneficiario,cedula_beneficiario,beneficiario_id,origen,
+                modalidad,tipo_financiamiento,sub_tipo_financiamiento,artes_de_pesca,programa,
+                descripcion_insumo,cantidad_insumos,tasa_bcv,fecha_tasa_bcv,costo_insumos_usd,
+                gastos_adm_usd,monto_capital_usd,monto_intereses_usd,monto_total_usd,
+                total_cuotas,valor_cuota_usd,serial_insumo,observaciones)
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id''',
+            (
+                d.get('anio'), d.get('fecha_contrato'), d.get('tipo_contrato'),
+                d.get('numero_contrato'), d.get('estado'), d.get('municipio'),
+                d.get('parroquia'), d.get('conppa'), d.get('comunidad_pesquera'),
+                d.get('nombre_beneficiario'), d.get('cedula_beneficiario'),
+                ben_id,
+                d.get('origen'), d.get('modalidad'), d.get('tipo_financiamiento'),
+                d.get('sub_tipo_financiamiento'), d.get('artes_de_pesca'),
+                d.get('programa'), d.get('descripcion_insumo'),
+                d.get('cantidad_insumos'), d.get('tasa_bcv'), d.get('fecha_tasa_bcv'),
+                d.get('costo_insumos_usd'), d.get('gastos_adm_usd'),
+                d.get('monto_capital_usd'), d.get('monto_intereses_usd'),
+                d.get('monto_total_usd'), d.get('total_cuotas'),
+                d.get('valor_cuota_usd'), d.get('serial_insumo'),
+                d.get('observaciones')
+            )
+        )
+        fin_id  = c.lastrowid
+        if not fin_id:
+            conn.rollback()
+            return jsonify({'error': 'Ya existe un financiamiento con ese número de contrato'}), 409
+        total_c = int(d.get('total_cuotas') or 0)
+        valor_c = float(d.get('valor_cuota_usd') or 0)
+        if total_c > 0:
+            from psycopg2.extras import execute_values
+            fechas = _calcular_fechas_cuotas(d.get('fecha_contrato'), total_c)
+            cuota_rows = [
+                (fin_id, d.get('numero_contrato'), i, valor_c, fechas[i - 1])
+                for i in range(1, total_c + 1)
+            ]
+            execute_values(
+                c.cur,
+                'INSERT INTO cuotas(financiamiento_id,numero_contrato,numero_cuota,monto_cuota,fecha_cuota) VALUES %s',
+                cuota_rows
+            )
+        # ── Integrantes (colectivo / grupo solidario) ──
+        integrantes = d.get('integrantes', [])
+        for integ in integrantes:
+            if not integ.get('beneficiario_id') and integ.get('cedula'):
+                integ['beneficiario_id'] = _sync_beneficiario(conn, integ.get('cedula'), integ.get('nombre'))
+            c.execute(
+                '''INSERT INTO financiamiento_integrantes
+                   (financiamiento_id,beneficiario_id,nombre,cedula,telefono,sexo,monto_individual,observaciones)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
+                (fin_id, integ.get('beneficiario_id'), integ.get('nombre',''),
+                 integ.get('cedula',''), integ.get('telefono'), integ.get('sexo'),
+                 integ.get('monto_individual'), integ.get('observaciones'))
+            )
+        conn.commit()
+        log_action(
+            'CREAR_FINANCIAMIENTO',
+            f"Contrato: {d.get('numero_contrato')} | "
+            f"{d.get('nombre_beneficiario')} | ${d.get('monto_total_usd')}",
+            'financiamientos'
+        )
+        return jsonify({'id': fin_id, 'ok': True})
+    except Exception as e:
+        conn.rollback()
+        logger.error("create_financiamiento: %s", e)
+        return jsonify({'error': 'Error al crear financiamiento'}), 500
+
+@financiamientos_bp.route('/<int:fid>', methods=['PUT'])
+@require_perm('fin_write')
+def update_financiamiento(fid):
+    d = request.json
+    if not d.get('anio') and d.get('fecha_contrato'):
+        d['anio'] = d['fecha_contrato'][:4]
+    conn = get_db()
+    try:
+        conn.execute(
+            '''UPDATE financiamientos SET anio=%s,fecha_contrato=%s,tipo_contrato=%s,
+               numero_contrato=%s,estado=%s,municipio=%s,parroquia=%s,conppa=%s,comunidad_pesquera=%s,
+               nombre_beneficiario=%s,cedula_beneficiario=%s,origen=%s,modalidad=%s,
+               tipo_financiamiento=%s,sub_tipo_financiamiento=%s,artes_de_pesca=%s,programa=%s,
+               descripcion_insumo=%s,cantidad_insumos=%s,tasa_bcv=%s,costo_insumos_usd=%s,
+               gastos_adm_usd=%s,monto_capital_usd=%s,monto_intereses_usd=%s,monto_total_usd=%s,
+               total_cuotas=%s,valor_cuota_usd=%s,serial_insumo=%s,observaciones=%s,
+               modificado=CURRENT_TIMESTAMP WHERE id=%s''',
+            (
+                d.get('anio'), d.get('fecha_contrato'), d.get('tipo_contrato'),
+                d.get('numero_contrato'), d.get('estado'), d.get('municipio'),
+                d.get('parroquia'), d.get('conppa'), d.get('comunidad_pesquera'),
+                d.get('nombre_beneficiario'), d.get('cedula_beneficiario'),
+                d.get('origen'), d.get('modalidad'), d.get('tipo_financiamiento'),
+                d.get('sub_tipo_financiamiento'), d.get('artes_de_pesca'),
+                d.get('programa'), d.get('descripcion_insumo'),
+                d.get('cantidad_insumos'), d.get('tasa_bcv'),
+                d.get('costo_insumos_usd'), d.get('gastos_adm_usd'),
+                d.get('monto_capital_usd'), d.get('monto_intereses_usd'),
+                d.get('monto_total_usd'), d.get('total_cuotas'),
+                d.get('valor_cuota_usd'), d.get('serial_insumo'),
+                d.get('observaciones'), fid
+            )
+        )
+        # ── Sincronizar cuotas ──
+        total_c = int(d.get('total_cuotas') or 0)
+        valor_c = float(d.get('valor_cuota_usd') or 0)
+        if total_c > 0:
+            fechas = _calcular_fechas_cuotas(d.get('fecha_contrato'), total_c)
+            existentes = conn.execute(
+                'SELECT id, numero_cuota FROM cuotas WHERE financiamiento_id=%s ORDER BY numero_cuota',
+                (fid,)
+            ).fetchall()
+            existentes_count = len(existentes)
+            # Actualizar fecha_cuota de cuotas existentes
+            for idx, row in enumerate(existentes):
+                if idx < len(fechas) and fechas[idx]:
+                    conn.execute(
+                        'UPDATE cuotas SET fecha_cuota=%s, monto_cuota=%s WHERE id=%s',
+                        (fechas[idx], valor_c, row['id'])
+                    )
+            # Agregar cuotas faltantes
+            if total_c > existentes_count:
+                from psycopg2.extras import execute_values
+                cur = conn.cursor()
+                nuevas = [
+                    (fid, d.get('numero_contrato'), i, valor_c, fechas[i - 1])
+                    for i in range(existentes_count + 1, total_c + 1)
+                ]
+                execute_values(
+                    cur.cur,
+                    'INSERT INTO cuotas(financiamiento_id,numero_contrato,numero_cuota,monto_cuota,fecha_cuota) VALUES %s',
+                    nuevas
+                )
+            # Eliminar cuotas sobrantes (solo las que no tienen pagos)
+            if total_c < existentes_count:
+                conn.execute(
+                    '''DELETE FROM cuotas WHERE financiamiento_id=%s AND numero_cuota>%s
+                       AND id NOT IN (SELECT cuota_id FROM pagos_detallados WHERE cuota_id IS NOT NULL)''',
+                    (fid, total_c)
+                )
+        # ── Sincronizar beneficiario principal ──
+        ben_id = _sync_beneficiario(conn, d.get('cedula_beneficiario'), d.get('nombre_beneficiario'))
+        if ben_id:
+            conn.execute('UPDATE financiamientos SET beneficiario_id=%s WHERE id=%s', (ben_id, fid))
+        # ── Actualizar integrantes ──
+        integrantes = d.get('integrantes')
+        if integrantes is not None:
+            conn.execute('DELETE FROM financiamiento_integrantes WHERE financiamiento_id=%s', (fid,))
+            for integ in integrantes:
+                if not integ.get('beneficiario_id') and integ.get('cedula'):
+                    integ['beneficiario_id'] = _sync_beneficiario(conn, integ.get('cedula'), integ.get('nombre'))
+                conn.execute(
+                    '''INSERT INTO financiamiento_integrantes
+                       (financiamiento_id,beneficiario_id,nombre,cedula,telefono,sexo,monto_individual,observaciones)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s,%s)''',
+                    (fid, integ.get('beneficiario_id'), integ.get('nombre',''),
+                     integ.get('cedula',''), integ.get('telefono'), integ.get('sexo'),
+                     integ.get('monto_individual'), integ.get('observaciones'))
+                )
+        conn.commit()
+        log_action(
+            'EDITAR_FINANCIAMIENTO',
+            f"ID:{fid} Contrato:{d.get('numero_contrato')}",
+            'financiamientos'
+        )
+        return jsonify({'ok': True})
+    except Exception as e:
+        conn.rollback()
+        logger.error("update_financiamiento: %s", e)
+        return jsonify({'error': 'Error al actualizar financiamiento'}), 500

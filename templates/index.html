@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FONPESCA — Control de Financiamientos</title>
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
+:root{--navy:#0a1628;--navy2:#0f2044;--blue:#1a3a6e;--accent:#00c4b4;--accent2:#0096e6;--gold:#f0a500;--red:#e63946;--green:#2dc653;--orange:#ff6b35;--text:#e8edf5;--text2:#8fa3c0;--border:rgba(255,255,255,.08);--card:rgba(255,255,255,.04);--card2:rgba(255,255,255,.07)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'IBM Plex Sans',sans-serif;background:var(--navy);color:var(--text);min-height:100vh}
+.sidebar{position:fixed;left:0;top:0;bottom:0;width:225px;background:var(--navy2);border-right:1px solid var(--border);display:flex;flex-direction:column;z-index:100}
+.logo{padding:22px 20px 18px;border-bottom:1px solid var(--border)}
+.logo p{font-size:10px;color:var(--text2);margin-top:2px}
+.user-bar{padding:12px 16px;border-bottom:1px solid var(--border);background:rgba(0,196,180,.05)}
+.user-bar .uname{font-size:13px;font-weight:600;color:var(--text)}
+.user-bar .urole{font-size:11px;color:var(--accent);text-transform:uppercase;letter-spacing:.5px}
+.user-bar a{font-size:11px;color:var(--text2);text-decoration:none;float:right;margin-top:-20px}
+.user-bar a:hover{color:var(--red)}
+.nav{padding:12px 0;flex:1;overflow-y:auto}
+.nav-item{display:flex;align-items:center;gap:10px;padding:11px 18px;cursor:pointer;font-size:13px;color:var(--text2);transition:all .15s;border-left:3px solid transparent}
+.nav-item:hover{background:var(--card2);color:var(--text)}
+.nav-item.active{background:var(--card2);color:var(--accent);border-left-color:var(--accent)}
+.nav-item .icon{font-size:16px;width:22px;text-align:center}
+.nav-sep{font-size:10px;color:var(--text2);padding:14px 18px 4px;text-transform:uppercase;letter-spacing:1px;opacity:.6}
+.nav-group{position:relative}
+.nav-parent{cursor:pointer;display:flex;align-items:center;gap:8px}
+.nav-parent .arrow{font-size:10px;margin-left:auto;transition:transform .25s ease;color:var(--text2)}
+.nav-parent.open .arrow{transform:rotate(90deg)}
+.nav-submenu{max-height:0;overflow:hidden;transition:max-height .3s ease,opacity .25s ease;opacity:0}
+.nav-submenu.open{max-height:120px;opacity:1}
+.nav-submenu .nav-item{padding-left:42px;font-size:12px;border-left:2px solid transparent}
+.nav-submenu .nav-item.active,.nav-submenu .nav-item:hover{border-left-color:var(--accent)}
+.sidebar-footer{padding:12px 16px;border-top:1px solid var(--border);font-size:10px;color:var(--text2)}
+.main{margin-left:225px;padding:24px;min-height:100vh}
+.page{display:none}.page.active{display:block}
+.page-header{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:24px;flex-wrap:wrap;gap:12px}
+.page-header h2{font-size:20px;font-weight:600}
+.page-header p{font-size:12px;color:var(--text2);margin-top:3px}
+.hdr-actions{display:flex;gap:8px;flex-wrap:wrap}
+.stats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:24px}
+.stat-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:18px;position:relative;overflow:hidden}
+.stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px;background:var(--accent)}
+.stat-card.gold::before{background:var(--gold)}.stat-card.blue::before{background:var(--accent2)}.stat-card.red::before{background:var(--red)}.stat-card.green::before{background:var(--green)}
+.stat-label{font-size:11px;color:var(--text2);text-transform:uppercase;letter-spacing:.5px}
+.stat-value{font-size:26px;font-weight:700;margin-top:6px;font-family:'IBM Plex Mono',monospace}
+.stat-sub{font-size:11px;color:var(--text2);margin-top:3px}
+.table-card{background:var(--card);border:1px solid var(--border);border-radius:12px;overflow:hidden}
+.table-toolbar{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--border);flex-wrap:wrap}
+.search-box{display:flex;align-items:center;gap:8px;background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:7px 12px;flex:1;min-width:180px}
+.search-box input{background:none;border:none;outline:none;color:var(--text);font-size:13px;width:100%}
+.search-box input::placeholder{color:var(--text2)}
+select.filter{background:var(--card2);border:1px solid var(--border);border-radius:8px;padding:7px 12px;color:var(--text);font-size:12px;cursor:pointer;outline:none}
+select.filter option{background:var(--navy2)}
+.btn{padding:7px 16px;border-radius:8px;border:none;cursor:pointer;font-size:12px;font-weight:600;transition:all .2s;display:inline-flex;align-items:center;gap:5px}
+.btn-primary{background:var(--accent);color:var(--navy)}.btn-primary:hover{background:#00a898}
+.btn-secondary{background:var(--card2);color:var(--text);border:1px solid var(--border)}.btn-secondary:hover{background:var(--blue)}
+.btn-gold{background:var(--gold);color:var(--navy)}.btn-gold:hover{background:#d09200}
+.btn-red{background:var(--red);color:#fff}.btn-red:hover{background:#c0303c}
+.btn-green{background:var(--green);color:var(--navy)}.btn-green:hover{background:#24a844}
+.btn-sm{padding:4px 10px;font-size:11px}
+table{width:100%;border-collapse:collapse}
+thead th{text-align:left;padding:10px 14px;font-size:11px;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);border-bottom:1px solid var(--border);background:var(--card)}
+tbody tr{border-bottom:1px solid var(--border);transition:background .12s;cursor:pointer}
+tbody tr:hover{background:var(--card2)}
+tbody td{padding:10px 14px;font-size:13px}
+tbody tr:last-child{border-bottom:none}
+.badge{display:inline-block;padding:2px 9px;border-radius:20px;font-size:11px;font-weight:600}
+.badge-green{background:rgba(45,198,83,.15);color:var(--green)}
+.badge-red{background:rgba(230,57,70,.15);color:var(--red)}
+.badge-gold{background:rgba(240,165,0,.15);color:var(--gold)}
+.badge-orange{background:rgba(255,107,53,.15);color:var(--orange)}
+.badge-blue{background:rgba(0,150,230,.15);color:var(--accent2)}
+.badge-gray{background:rgba(255,255,255,.08);color:var(--text2)}
+.badge-accent{background:rgba(0,196,180,.15);color:var(--accent)}
+.pagination{display:flex;align-items:center;justify-content:space-between;padding:12px 18px;border-top:1px solid var(--border);font-size:12px;color:var(--text2)}
+.pag-btns{display:flex;gap:5px}
+.pag-btn{padding:4px 10px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--text);cursor:pointer;font-size:11px}
+.pag-btn:disabled{opacity:.4;cursor:default}
+.pag-btn.active{background:var(--accent);color:var(--navy);border-color:var(--accent)}
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.75);backdrop-filter:blur(4px);z-index:1000;display:none;align-items:center;justify-content:center}
+.modal-overlay.open{display:flex}
+.modal{background:var(--navy2);border:1px solid var(--border);border-radius:16px;width:90%;max-width:800px;max-height:92vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal-sm{max-width:500px}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:18px 22px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--navy2);z-index:1}
+.modal-header h3{font-size:16px;font-weight:600}
+.modal-close{background:none;border:none;color:var(--text2);cursor:pointer;font-size:20px;padding:4px}
+.modal-body{padding:22px}
+.modal-footer{padding:14px 22px;border-top:1px solid var(--border);display:flex;gap:8px;justify-content:flex-end}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.form-grid.cols3{grid-template-columns:1fr 1fr 1fr}
+.form-grid.cols1{grid-template-columns:1fr}
+.form-group{display:flex;flex-direction:column;gap:5px}
+.form-group.full{grid-column:1/-1}
+.form-group label{font-size:11px;color:var(--text2);font-weight:500;text-transform:uppercase;letter-spacing:.5px}
+.form-group input,.form-group select,.form-group textarea{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:9px 12px;color:var(--text);font-size:13px;outline:none;transition:border-color .2s;font-family:inherit}
+.form-group input:focus,.form-group select:focus,.form-group textarea:focus{border-color:var(--accent)}
+.form-group select option{background:var(--navy2)}
+.form-group textarea{resize:vertical;min-height:70px}
+.form-group input[readonly]{opacity:.6}
+.sec-title{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--accent);margin:18px 0 12px;font-weight:600;display:flex;align-items:center;gap:8px}
+.sec-title::after{content:'';flex:1;height:1px;background:var(--border)}
+.cuota-item{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:8px}
+.cuota-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.cuota-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.cuota-stat{text-align:center;padding:8px;background:rgba(255,255,255,.03);border-radius:6px}
+.cuota-stat .lbl{font-size:10px;color:var(--text2);text-transform:uppercase}
+.cuota-stat .val{font-size:14px;font-weight:700;margin-top:2px;font-family:'IBM Plex Mono',monospace}
+.hist-table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+.hist-table th{padding:6px 10px;color:var(--text2);font-size:10px;text-transform:uppercase;border-bottom:1px solid var(--border);text-align:left}
+.hist-table td{padding:6px 10px;border-bottom:1px solid rgba(255,255,255,.04)}
+.estado-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.estado-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:14px;cursor:pointer;transition:all .2s}
+.estado-card:hover{border-color:var(--accent);background:var(--card2);transform:translateY(-2px)}
+.estado-card h4{font-size:13px;font-weight:600;margin-bottom:8px}
+.estado-stat{display:flex;justify-content:space-between;font-size:11px;padding:2px 0}
+.estado-stat span:first-child{color:var(--text2)}
+.estado-stat span:last-child{font-weight:600;font-family:'IBM Plex Mono',monospace;font-size:10px}
+.log-row{display:grid;grid-template-columns:140px 100px 1fr;gap:12px;padding:8px 0;border-bottom:1px solid var(--border);font-size:12px}
+.log-fecha{color:var(--text2);font-family:'IBM Plex Mono',monospace;font-size:11px}
+.log-user{color:var(--accent)}
+.toast{position:fixed;bottom:20px;right:20px;padding:12px 18px;border-radius:10px;font-size:13px;font-weight:500;z-index:9999;display:none}
+.toast.show{display:block;animation:slideIn .3s ease}
+.toast.success{background:var(--green);color:#fff}
+.toast.error{background:var(--red);color:#fff}
+@keyframes slideIn{from{transform:translateX(100px);opacity:0}to{transform:translateX(0);opacity:1}}
+.empty-state{text-align:center;padding:50px 20px;color:var(--text2)}
+.empty-state .icon{font-size:44px;margin-bottom:10px}
+.loading{text-align:center;padding:36px;color:var(--text2);font-size:13px}
+.mono{font-family:'IBM Plex Mono',monospace}
+.highlight{color:var(--gold);font-weight:700}
+.autocomplete-container{position:relative}
+.autocomplete-list{position:absolute;top:100%;left:0;right:0;background:var(--navy2);border:1px solid var(--border);border-radius:8px;z-index:1000;max-height:200px;overflow-y:auto;box-shadow:0 10px 25px rgba(0,0,0,.5);margin-top:4px;display:none;backdrop-filter:blur(10px)}
+.autocomplete-item{padding:10px 14px;cursor:pointer;border-bottom:1px solid var(--border);font-size:13px;transition:background .2s}
+.autocomplete-item:hover{background:var(--card2)}
+.autocomplete-item:last-child{border-bottom:none}
+.autocomplete-item b{color:var(--accent)}
+.checkbox-label{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:8px 12px;background:var(--card);border:1px solid var(--border);border-radius:8px;transition:all .2s}
+.det-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;margin-bottom:18px;padding:0 2px}
+.det-grid div{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px 14px}
+.det-grid strong{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--text2);margin-bottom:4px}
+.det-grid p{margin:0;font-size:13px;color:var(--text)}
+.checkbox-label:hover{border-color:var(--accent);background:var(--card2)}
+.checkbox-label input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+.alerta-ben{background:rgba(255,107,53,.15);border:1px solid var(--orange);color:var(--orange);border-radius:8px;padding:12px;margin-bottom:15px;font-size:13px;display:none;line-height:1.4}
+.alerta-ben h4{font-size:14px;margin-bottom:5px;color:#ff8a5c}
+.alerta-ben ul{margin-left:18px;margin-top:5px;font-size:12px}
+.reporte-section{margin-top:24px;display:grid;grid-template-columns:1fr 380px;gap:20px;animation:fadeIn .4s ease}
+.chart-container{background:var(--card);padding:24px;border-radius:15px;border:1px solid var(--border);position:relative;min-height:350px}
+.resumen-reporte{background:var(--navy2);padding:20px;border-radius:15px;border:1px solid var(--border);display:flex;flex-direction:column;gap:15px}
+.rep-stat{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--border)}
+.rep-stat:last-child{border-bottom:none}
+.rep-label{font-size:12px;color:var(--text2)}
+.rep-value{font-size:16px;font-weight:700;color:var(--accent)}
+.rep-export-btn{margin-top:auto;width:100%;padding:12px;border-radius:10px;background:var(--gold);color:var(--navy);font-weight:700;border:none;cursor:pointer;transition:all .2s;text-align:center;text-decoration:none;display:inline-block}
+.rep-export-btn:hover{transform:translateY(-2px);box-shadow:0 5px 15px rgba(240,165,0,.3)}
+.progress-container{width:100%;background:rgba(255,255,255,0.05);border-radius:10px;height:12px;overflow:hidden;margin-top:8px;position:relative}
+.progress-bar{height:100%;background:linear-gradient(90deg, var(--accent), var(--accent2));width:0%;transition:width 0.6s cubic-bezier(0.4, 0, 0.2, 1)}
+.meta-input-group{background:var(--card);padding:15px;border-radius:10px;border:1px solid var(--border);margin-bottom:10px;display:grid;grid-template-columns:1fr 120px;align-items:center;gap:15px}
+.meta-input{background:var(--navy);border:1px solid var(--border);color:var(--text);padding:8px 12px;border-radius:6px;width:100%;font-family:'IBM Plex Mono',monospace;text-align:right}
+.meta-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+@keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+
+/* ── RESPONSIVE ──────────────────────────────────────────────── */
+
+/* Tablet / laptop pequeño (≤ 1024px) */
+@media (max-width: 1024px) {
+  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .estado-grid { grid-template-columns: repeat(2, 1fr); }
+  .reporte-section { grid-template-columns: 1fr; }
+  .resumen-reporte { flex-direction: row; flex-wrap: wrap; }
+  .rep-stat { flex: 1 1 45%; }
+  .form-grid.cols3 { grid-template-columns: 1fr 1fr; }
+}
+
+/* Tablet portrait / monitor pequeño (≤ 768px) */
+@media (max-width: 768px) {
+  .sidebar {
+    position: fixed;
+    left: 0; right: 0;
+    top: auto; bottom: 0;
+    width: 100%;
+    height: auto;
+    flex-direction: row;
+    border-right: none;
+    border-top: 1px solid var(--border);
+    z-index: 200;
+    overflow: hidden;
+  }
+  .logo, .user-bar, .sidebar-footer, .nav-sep { display: none; }
+  .nav {
+    display: flex;
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 0;
+    width: 100%;
+    scrollbar-width: none;
+  }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav-item {
+    flex: 0 0 auto;
+    flex-direction: column;
+    align-items: center;
+    padding: 8px 14px;
+    font-size: 10px;
+    border-left: none;
+    border-top: 3px solid transparent;
+    gap: 3px;
+  }
+  .nav-item.active { border-left-color: transparent; border-top-color: var(--accent); }
+  .nav-item .icon { font-size: 20px; width: auto; }
+  .main {
+    margin-left: 0;
+    padding: 14px;
+    padding-bottom: 80px; /* espacio para la nav inferior */
+  }
+  .stats-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .estado-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 1fr; }
+  .form-grid.cols3 { grid-template-columns: 1fr; }
+  .table-card { overflow-x: auto; }
+  table { min-width: 600px; }
+  .hdr-actions { gap: 5px; }
+  .btn { padding: 6px 12px; font-size: 11px; }
+  .page-header { gap: 8px; }
+  .modal { width: 96%; margin: 10px auto; }
+  .log-row { grid-template-columns: 110px 80px 1fr; gap: 8px; }
+  .reporte-section { grid-template-columns: 1fr; }
+  .meta-input-group { grid-template-columns: 1fr 100px; }
+}
+
+/* Móvil pequeño (≤ 480px) */
+@media (max-width: 480px) {
+  .stats-grid { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .stat-value { font-size: 20px; }
+  .hdr-actions { width: 100%; }
+  .hdr-actions .btn { flex: 1; justify-content: center; }
+  .page-header { flex-direction: column; align-items: flex-start; }
+  .table-toolbar { gap: 7px; }
+  .search-box { min-width: 100%; }
+  select.filter { width: 100%; }
+  .modal { border-radius: 12px 12px 0 0; position: fixed; bottom: 0; top: auto; max-height: 85vh; width: 100%; }
+  .modal-overlay { align-items: flex-end; }
+}
+
+/* ── Scroll horizontal en tablas (todas las resoluciones) ──────── */
+.table-card {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.table-card table {
+  min-width: 700px;
+  width: 100%;
+}
+/* Contenedor de página no debe cortar el desbordamiento */
+.page, .main {
+  overflow-x: hidden;
+}
+.table-card::-webkit-scrollbar {
+  height: 5px;
+}
+.table-card::-webkit-scrollbar-track {
+  background: var(--card);
+}
+.table-card::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+</style>
+</head>
+<body>
+
+<div class="sidebar">
+  <div class="logo">
+    <img src="/static/logo_fonpesca.png" alt="FONPESCA" style="width:100%;max-width:185px;height:auto;margin-bottom:4px;">
+    <p style="font-size:10px;color:var(--text2);margin-top:2px">Control de Financiamientos v3</p>
+  </div>
+  <div class="user-bar">
+    <div class="uname" id="sb-nombre">—</div>
+    <div class="urole" id="sb-rol">—</div>
+    <a href="/fonpesca/logout">Salir</a>
+  </div>
+  <nav class="nav" id="sidebar-nav">
+    <div class="nav-item active" data-page="dashboard" onclick="showPage(this)">Dashboard</div>
+    <div class="nav-item" data-page="financiamientos" onclick="showPage(this)">Financiamientos</div>
+    <div class="nav-group">
+      <div class="nav-item nav-parent" onclick="toggleSubmenu(this)">
+        Recuperación <span class="arrow">▶</span>
+      </div>
+      <div class="nav-submenu">
+        <div class="nav-item" data-page="recuperacion" onclick="showPage(this)">General</div>
+        <div class="nav-item" data-page="motores" onclick="showPage(this)">Motores</div>
+      </div>
+    </div>
+    <div class="nav-item" data-page="beneficiarios" onclick="showPage(this)">Beneficiarios</div>
+    <div class="nav-item" data-page="solicitudes" onclick="showPage(this)">Solicitudes</div>
+    <div class="nav-item" data-page="resumen" onclick="showPage(this)">Resumen por Estado</div>
+    <div class="nav-sep" id="sep-admin" style="display:none">Administración</div>
+    <div class="nav-item" data-page="usuarios" onclick="showPage(this)" id="nav-usuarios" style="display:none">Usuarios</div>
+    <div class="nav-item" data-page="logs" onclick="showPage(this)" id="nav-logs" style="display:none">Auditoría</div>
+  </nav>
+  <div class="sidebar-footer">v3.0 · FONPESCA 2026</div>
+</div>
+
+<div class="main">
+
+  <!-- DASHBOARD -->
+  <div class="page active" id="page-dashboard">
+    <div class="page-header">
+      <div><h2>Dashboard General</h2><p>Resumen ejecutivo del portafolio</p></div>
+      <button class="btn btn-gold" onclick="window.location.href='/fonpesca/api/exportar/excel'">⬇ Exportar Excel</button>
+    </div>
+    <div class="stats-grid">
+      <div class="stat-card"><div class="stat-label">Total Contratos</div><div class="stat-value" id="d-contratos">—</div><div class="stat-sub">registrados</div></div>
+      <div class="stat-card gold"><div class="stat-label">Monto Financiado</div><div class="stat-value" id="d-monto">—</div><div class="stat-sub">USD total</div></div>
+      <div class="stat-card blue"><div class="stat-label">Beneficiarios</div><div class="stat-value" id="d-ben">—</div><div class="stat-sub">pescadores atendidos</div></div>
+      <div class="stat-card red"><div class="stat-label">Por Cobrar</div><div class="stat-value" id="d-cobrar">—</div><div class="stat-sub">USD pendiente</div></div>
+    </div>
+    <div class="table-card">
+      <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px">📈 Top Estados por Monto Financiado</div>
+      <table><thead><tr><th>Estado</th><th>Contratos</th><th>Beneficiarios</th><th>Monto Total (USD)</th><th>Reembolsables</th><th>Por Cobrar (USD)</th><th>Cuotas Pend.</th></tr></thead>
+      <tbody id="dash-tbody"><tr><td colspan="7" class="loading">Cargando...</td></tr></tbody></table>
+    </div>
+  </div>
+
+  <!-- FINANCIAMIENTOS -->
+  <div class="page" id="page-financiamientos">
+    <div class="page-header">
+      <div><h2>Financiamientos</h2><p>Gestión de contratos</p></div>
+      <div class="hdr-actions">
+        <!-- 3.3 Botón Excel (no CSV) -->
+        <button class="btn btn-gold" onclick="exportarFinanciamientos()">⬇ Exportar Excel</button>
+        <button class="btn btn-primary" id="btn-nuevo-fin" onclick="openFinModal()">+ Nuevo</button>
+      </div>
+    </div>
+    <div class="table-card">
+      <div class="table-toolbar">
+        <!-- 4.1 oninput apunta a constante global, no instancia debounce inline -->
+        <div class="search-box">🔍<input type="text" id="fin-search" placeholder="Nombre, cédula, contrato..." oninput="searchFin()"></div>
+        <select class="filter" id="fin-estado" onchange="loadMunicipios();finPage=1;loadFin()"><option value="">Todos los estados</option></select>
+        <select class="filter" id="fin-municipio" onchange="loadConppas();finPage=1;loadFin()"><option value="">Municipio</option></select>
+        <select class="filter" id="fin-conppa" onchange="finPage=1;loadFin()"><option value="">CONPPA</option></select>
+        <select class="filter" id="fin-modalidad" onchange="finPage=1;loadFin()">
+          <option value="">Modalidad</option><option>REEMBOLSABLE</option><option>NO REEMBOLSABLE</option><option>DONACIÓN</option>
+        </select>
+        <select class="filter" id="fin-anio" onchange="finPage=1;loadFin()"><option value="">Año</option></select>
+      </div>
+      <table><thead><tr><th>N° Contrato</th><th>Beneficiario</th><th>Estado</th><th>Municipio</th><th>CONPPA</th><th>Modalidad</th><th>Monto (USD)</th><th>Serial</th><th>Año</th></tr></thead>
+      <tbody id="fin-tbody"><tr><td colspan="9" class="loading">Cargando...</td></tr></tbody></table>
+      <div class="pagination"><span id="fin-info">—</span><div class="pag-btns" id="fin-pag"></div></div>
+    </div>
+  </div>
+
+  <!-- RECUPERACION -->
+  <div class="page" id="page-recuperacion">
+    <div class="page-header">
+      <div><h2>Recuperación de Cuotas</h2><p>Abonos y control de cobranza</p></div>
+      <div class="hdr-actions">
+        <button class="btn" onclick="exportarRecuperacion()" style="background:#217346; color:#fff">⬇ Excel</button>
+        <button class="btn btn-primary" onclick="loadReporteMensual()" style="margin-left:4px">Reporte</button>
+        <button class="btn btn-primary" onclick="toggleConfigMetas()" style="margin-left:4px">Metas</button>
+        <button class="btn btn-primary" onclick="showModalTotalRec()" style="margin-left:4px">Total Recaudado</button>
+      </div>
+    </div>
+    <div class="table-card">
+      <div class="table-toolbar">
+        <div class="search-box">🔍<input type="text" id="rec-search" placeholder="Nombre, cédula, contrato..." oninput="searchRec()"></div>
+        <select class="filter" id="rec-estado" onchange="loadRecMunicipios();loadRec()"><option value="">Todos los estados</option></select>
+        <select class="filter" id="rec-municipio" onchange="loadRecConppas();loadRec()"><option value="">Municipio</option></select>
+        <select class="filter" id="rec-conppa" onchange="loadRec()"><option value="">CONPPA</option></select>
+        <select class="filter" id="rec-estado-cuota" onchange="loadRec()">
+          <option value="">Todos los estados</option>
+          <option value="Pendiente">Pendiente</option>
+          <option value="Abonada">Abonada</option>
+          <option value="Pagada">Pagada</option>
+        </select>
+        <select class="filter" id="rec-mes" onchange="loadRec()">
+          <option value="">Todos (Mes de Pago)</option>
+          <option value="01">Enero</option>
+          <option value="02">Febrero</option>
+          <option value="03">Marzo</option>
+          <option value="04">Abril</option>
+          <option value="05">Mayo</option>
+          <option value="06">Junio</option>
+          <option value="07">Julio</option>
+          <option value="08">Agosto</option>
+          <option value="09">Septiembre</option>
+          <option value="10">Octubre</option>
+          <option value="11">Noviembre</option>
+          <option value="12">Diciembre</option>
+        </select>
+        <select class="filter" id="rec-anio" onchange="loadRec()">
+          <option value="">Año</option>
+        </select>
+      </div>
+      <table><thead><tr><th>N° Contrato</th><th>Beneficiario</th><th>Estado</th><th>Municipio</th><th>Cuota #</th><th>Vence</th><th>Monto (USD)</th><th>Abonado (Bs)</th><th>Abonado (USD)</th><th>Saldo (USD)</th><th>Deuda Total (USD)</th><th>Estado</th><th></th></tr></thead>
+      <tbody id="rec-tbody"><tr><td colspan="13" class="loading">Cargando...</td></tr></tbody></table>
+    </div>
+    
+    <!-- Sección de Reporte Estadístico (se carga al pulsar el botón) -->
+    <div id="rec-reporte-modulo" style="display:none; margin-top:30px;">
+      <div class="page-header" style="margin-bottom:15px">
+        <div><h3>Reporte de Recuperación — <span id="rep-mes-nombre">...</span></h3><p>Análisis de recaudación por estado</p></div>
+      </div>
+      <div class="reporte-section">
+        <div class="chart-container">
+          <canvas id="chartRecuperacion"></canvas>
+        </div>
+        <div class="resumen-reporte">
+          <div class="rep-stat"><span class="rep-label">Meta Global</span><span class="rep-value" id="rep-meta-global" style="color:var(--text)">$0.00</span></div>
+          <div class="rep-stat"><span class="rep-label">Monto Recuperado</span><span class="rep-value" id="rep-total-usd" style="color:var(--green)">$0.00</span></div>
+          
+          <div style="margin-top:5px">
+            <div style="display:flex; justify-content:space-between; font-size:11px; margin-bottom:4px">
+              <span style="color:var(--text2)">Cumplimiento de Meta</span>
+              <span id="rep-porcentaje-global" style="font-weight:700; color:var(--accent)">0%</span>
+            </div>
+            <div class="progress-container"><div class="progress-bar" id="rep-bar-global"></div></div>
+          </div>
+          
+          <div class="rep-stat" style="margin-top:10px"><span class="rep-label">Total de Abonos</span><span class="rep-value" id="rep-total-pagos" style="font-size:14px">0</span></div>
+          <div class="rep-stat"><span class="rep-label">Estados con Actividad</span><span class="rep-value" id="rep-total-estados" style="font-size:14px">0</span></div>
+          
+          <div style="margin-top:auto; padding-top:10px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:8px">
+            <button class="rep-export-btn" onclick="exportarReporteExcel()">⬇ Exportar Resumen (Excel)</button>
+          </div>
+        </div>  <!-- /.resumen-reporte -->
+      </div>  <!-- /.reporte-section -->
+    </div>  <!-- /#rec-reporte-modulo -->
+
+  </div>  <!-- /#page-recuperacion -->
+
+  <!-- MOTORES -->
+  <div class="page" id="page-motores">
+    <div class="page-header">
+      <div><h2>Recuperación — Motores</h2><p>Abonos y control de cobranza (solo financiamientos tipo motor)</p></div>
+      <div class="hdr-actions">
+        <button class="btn" onclick="exportarRecuperacion()" style="background:#217346; color:#fff">⬇ Excel</button>
+        <button class="btn btn-primary" onclick="loadReporteMensual()" style="margin-left:4px">Reporte</button>
+        <button class="btn btn-primary" onclick="toggleConfigMetas()" style="margin-left:4px">Metas</button>
+        <button class="btn btn-primary" onclick="showModalTotalRec()" style="margin-left:4px">Total Recaudado</button>
+      </div>
+    </div>
+    <div class="table-card">
+      <div class="table-toolbar">
+        <div class="search-box">🔍<input type="text" id="mot-search" placeholder="Nombre, cédula, contrato..." oninput="searchMot()"></div>
+        <select class="filter" id="mot-estado" onchange="loadMotMunicipios();loadMot()"><option value="">Todos los estados</option></select>
+        <select class="filter" id="mot-municipio" onchange="loadMotConppas();loadMot()"><option value="">Municipio</option></select>
+        <select class="filter" id="mot-conppa" onchange="loadMot()"><option value="">CONPPA</option></select>
+        <select class="filter" id="mot-estado-cuota" onchange="loadMot()">
+          <option value="">Todos los estados</option>
+          <option value="Pendiente">Pendiente</option>
+          <option value="Abonada">Abonada</option>
+          <option value="Pagada">Pagada</option>
+        </select>
+        <select class="filter" id="mot-mes" onchange="loadMot()">
+          <option value="">Todos (Mes de Pago)</option>
+          <option value="01">Enero</option>
+          <option value="02">Febrero</option>
+          <option value="03">Marzo</option>
+          <option value="04">Abril</option>
+          <option value="05">Mayo</option>
+          <option value="06">Junio</option>
+          <option value="07">Julio</option>
+          <option value="08">Agosto</option>
+          <option value="09">Septiembre</option>
+          <option value="10">Octubre</option>
+          <option value="11">Noviembre</option>
+          <option value="12">Diciembre</option>
+        </select>
+        <select class="filter" id="mot-anio" onchange="loadMot()">
+          <option value="">Año de Pago</option>
+        </select>
+      </div>
+      <table><thead><tr><th>N° Contrato</th><th>Beneficiario</th><th>Estado</th><th>Municipio</th><th>Cuota #</th><th>Vence</th><th>Monto (USD)</th><th>Abonado (Bs)</th><th>Abonado (USD)</th><th>Saldo (USD)</th><th>Deuda Total (USD)</th><th>Estado</th><th></th></tr></thead>
+      <tbody id="mot-tbody"><tr><td colspan="13" class="loading">Cargando...</td></tr></tbody></table>
+    </div>
+  </div>  <!-- /#page-motores -->
+
+  <!-- BENEFICIARIOS -->
+  <div class="page" id="page-beneficiarios">
+    <div class="page-header">
+      <div><h2>Beneficiarios</h2><p>Directorio de pescadores</p></div>
+      <button class="btn btn-primary" id="btn-nuevo-ben" onclick="openBenModal()">+ Nuevo</button>
+    </div>
+    <div class="table-card">
+      <div class="table-toolbar">
+        <div class="search-box">🔍<input type="text" id="ben-search" placeholder="Nombre o cédula..." oninput="searchBen()"></div>
+        <select class="filter" id="ben-estado" onchange="benPage=1;loadBen()"><option value="">Todos los estados</option></select>
+      </div>
+      <table><thead><tr><th>Nombre</th><th>Cédula</th><th>Teléfono</th><th>Estado</th><th>Municipio</th><th>CONPPA</th><th>Sexo</th></tr></thead>
+      <tbody id="ben-tbody"><tr><td colspan="7" class="loading">Cargando...</td></tr></tbody></table>
+      <div class="pagination"><span id="ben-info">—</span><div class="pag-btns" id="ben-pag"></div></div>
+    </div>
+  </div>
+
+  <!-- RESUMEN -->
+  <div class="page" id="page-resumen">
+    <div class="page-header"><div><h2>Resumen por Estado</h2><p>Vista consolidada geográfica</p></div></div>
+    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:20px" id="res-top"></div>
+    <div class="estado-grid" id="estado-grid"><div class="loading">Cargando...</div></div>
+  </div>
+
+  <!-- SOLICITUDES -->
+  <div class="page" id="page-solicitudes">
+    <div class="page-header">
+      <div><h2>Solicitudes</h2><p>Gestión de solicitudes de financiamiento</p></div>
+      <button class="btn btn-primary" id="btn-nueva-solicitud" onclick="openSolicitudModal()" style="display:none">+ Nueva Solicitud</button>
+    </div>
+    <div class="table-card">
+      <div class="table-toolbar">
+        <div class="search-box">🔍<input type="text" id="sol-search" placeholder="Nombre o cédula..." oninput="searchSol()"></div>
+        <select class="filter" id="sol-estado" onchange="solPage=1;loadSolicitudes()"><option value="">Todos los estados</option></select>
+        <select class="filter" id="sol-anio" onchange="solPage=1;loadSolicitudes()"><option value="">Todos los años</option></select>
+      </div>
+      <table><thead><tr><th>Nombre</th><th>Cédula</th><th>Teléfonos</th><th>Estado</th><th>Municipio</th><th>Fecha Solicitud</th><th>Estado Solicitud</th><th>Creado</th><th>Creador</th><th></th></tr></thead>
+      <tbody id="sol-tbody"><tr><td colspan="10" class="loading">Cargando...</td></tr></tbody></table>
+      <div class="pagination"><span id="sol-info">—</span><div class="pag-btns" id="sol-pag"></div></div>
+    </div>
+  </div>
+
+  <!-- USUARIOS -->
+  <div class="page" id="page-usuarios">
+    <div class="page-header">
+      <div><h2>Gestión de Usuarios</h2><p>Control de acceso al sistema</p></div>
+      <button class="btn btn-primary" onclick="openUserModal()">+ Nuevo Usuario</button>
+    </div>
+    <div class="table-card">
+      <table><thead><tr><th>Usuario</th><th>Nombre</th><th>Rol</th><th>Estado</th><th>Último Acceso</th><th></th></tr></thead>
+      <tbody id="usr-tbody"><tr><td colspan="6" class="loading">Cargando...</td></tr></tbody></table>
+    </div>
+    <div style="margin-top:20px;padding:16px;background:var(--card);border:1px solid var(--border);border-radius:10px">
+      <div class="sec-title">Permisos por Rol</div>
+      <div class="form-grid cols1" style="gap:10px;font-size:12px">
+        <div>🔑 <strong style="color:var(--red)">Administrador</strong> — Acceso total: financiamientos, pagos, beneficiarios, usuarios, logs, exportar</div>
+        <div>📋 <strong style="color:var(--gold)">Financiamiento</strong> — Crear/editar financiamientos y beneficiarios, ver pagos, exportar</div>
+        <div>💰 <strong style="color:var(--green)">Recaudacion</strong> — Registrar abonos, ver financiamientos y beneficiarios, exportar</div>
+        <div>👁 <strong style="color:var(--text2)">Lector</strong> — Solo consulta y exportar (sin modificaciones)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGS -->
+  <div class="page" id="page-logs">
+    <div class="page-header"><div><h2>Auditoría del Sistema</h2><p>Registro de todas las actividades</p></div></div>
+    <div class="table-card">
+      <div id="logs-container" style="padding:4px 0;max-height:70vh;overflow-y:auto"></div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<!-- ═══════════════════ MODAL FINANCIAMIENTO ═══════════════════ -->
+<div class="modal-overlay" id="modal-fin">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="mfin-title">Nuevo Financiamiento</h3>
+      <button class="modal-close" onclick="closeModal('modal-fin')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="fin-id">
+      <div class="sec-title">Contrato</div>
+          <div class="form-grid cols3">
+            <div class="form-group"><label>Fecha</label><input type="date" id="f-fecha"></div>
+        <div class="form-group"><label>N° Contrato</label><input type="text" id="f-numero"></div>
+        <div class="form-group"><label>Tipo Contrato</label><select id="f-tipo-contrato" onchange="toggleTipoContrato()"><option>INDIVIDUAL</option><option>COLECTIVO</option><option>GRUPO SOLIDARIO</option></select></div>
+        <div class="form-group"><label>Modalidad</label><select id="f-modalidad"><option>REEMBOLSABLE</option><option>NO REEMBOLSABLE</option><option>DONACIÓN</option></select></div>
+        <div class="form-group"><label>Origen</label><select id="f-origen"><option>ORDINARIO</option><option>ESPECIAL</option><option>TIENDA PESQUERA</option><option>DONACIÓN</option></select></div>
+      </div>
+      <div class="sec-title">Ubicación</div>
+      <div class="form-grid cols3">
+        <div class="form-group"><label>Estado</label><select id="f-estado"><option value="">Seleccionar...</option></select></div>
+        <div class="form-group"><label>Municipio</label><input type="text" id="f-municipio"></div>
+        <div class="form-group"><label>Parroquia</label><input type="text" id="f-parroquia"></div>
+        <div class="form-group"><label>CONPPA</label><input type="text" id="f-conppa"></div>
+        <div class="form-group"><label>Comunidad Pesquera</label><input type="text" id="f-comunidad"></div>
+      </div>
+      <div id="f-ben-alerta" class="alerta-ben"></div>
+      <div class="sec-title">Beneficiario</div>
+      <div class="form-grid">
+        <div class="form-group autocomplete-container">
+          <label>Nombre Completo</label>
+          <input type="text" id="f-nombre-ben" autocomplete="off">
+          <div id="f-nombre-results" class="autocomplete-list"></div>
+        </div>
+        <div class="form-group autocomplete-container">
+          <label>Cédula</label>
+          <input type="text" id="f-cedula-ben" autocomplete="off">
+          <div id="f-cedula-results" class="autocomplete-list"></div>
+        </div>
+      </div>
+      <!-- Sección Integrantes (Colectivo / Grupo Solidario) -->
+      <div id="f-seccion-integrantes" style="display:none; margin-top:15px;">
+        <div class="sec-title">Integrantes del Grupo / Colectivo</div>
+        <div id="f-integrantes-lista" style="display:flex; flex-direction:column; gap:12px; margin-bottom:12px;"></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="agregarIntegranteFila()">+ Agregar Integrante</button>
+      </div>
+      <div class="sec-title">Clasificación</div>
+      <div class="form-grid">
+        <div class="form-group"><label>Tipo Financiamiento</label><select id="f-tipo-fin"><option>PESCA FLUVIAL Y MARITIMA</option><option>PESCA CONTINENTAL</option></select></div>
+        <div class="form-group">
+          <label>Sub Tipo</label>
+          <select id="f-subtipo" onchange="toggleSubtipoOtro()">
+            <option>PESCA ARTESANAL PEQUEÑA ESCALA</option>
+            <option>REPARACIÓN DE MOTOR</option>
+            <option>ARTES DE PESCA</option>
+            <option>REPARACIÓN DE EMBARCACIÓN</option>
+            <option>ACTIVIDADES CONEXAS</option>
+            <option>PROYECTO SOCIO PRODUCTIVO</option>
+            <option>OTRO (ESPECIFICAR)</option>
+          </select>
+          <input type="text" id="f-subtipo-otro" placeholder="Especificar otro..." style="display:none; margin-top:5px;">
+        </div>
+        <div class="form-group full">
+          <label>Artes / Tipo de Insumo (Selección Múltiple)</label>
+          <div id="f-artes-container" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; padding: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 8px;">
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="ARTES DE PESCA"> ARTES DE PESCA</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="REPARACIÓN DE MOTOR"> REPARACIÓN DE MOTOR</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="LUBRICANTE"> LUBRICANTE</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="REPARACIÓN DE EMBARCACIÓN"> REPARACIÓN DE EMBARCACIÓN</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="MOTOR"> MOTOR</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="ACTIVIDADES CONEXAS"> ACTIVIDADES CONEXAS</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="ACUICULTURA"> ACUICULTURA</label>
+            <label style="display:flex; align-items:center; gap:8px; font-weight:normal; text-transform:none; letter-spacing:normal;"><input type="checkbox" name="f-artes-cb" value="SEGURIDAD Y SALVAMENTO"> SEGURIDAD Y SALVAMENTO</label>
+          </div>
+        </div>
+        <div class="form-group"><label>Programa</label><select id="f-programa"><option>PESCA SUSTENTABLE</option><option>FOMENTO DE CAMPAÑA</option><option>ACTIVIDADES CONEXAS</option><option>ACUICULTURA</option><option>PESCA SEGURA</option><option>TEJIENDO REDES</option></select></div>
+      </div>
+      <div class="sec-title">Insumos y Serial</div>
+      <div class="form-group full"><label>Descripción de Insumos</label><textarea id="f-descripcion"></textarea></div>
+      <div class="form-grid cols3" style="margin-top:12px">
+        <div class="form-group"><label>Cantidad</label><input type="number" id="f-cantidad" min="0"></div>
+        <div class="form-group"><label>Serial del Insumo/Motor</label><input type="text" id="f-serial" placeholder="Ej: YAM-2024-00123"></div>
+        <div class="form-group"><label>Tasa BCV</label><input type="number" id="f-tasa" step="0.01"></div>
+        <div class="form-group"><label>Fecha Tasa BCV</label><input type="date" id="f-fecha-tasa"></div>
+        <div class="form-group"><label>Costo Insumos (USD)</label><input type="number" id="f-costo" step="0.01" oninput="calcMontos()"></div>
+        <div class="form-group"><label>Gastos Adm. (USD)</label><input type="number" id="f-gastos" step="0.01" oninput="calcMontos()"></div>
+        <div class="form-group"><label>Monto Capital (USD)</label><input type="number" id="f-capital" step="0.01" oninput="calcMontos()"></div>
+        <div class="form-group"><label>Intereses (%)</label><input type="number" id="f-intereses" step="0.01" oninput="calcMontos()"></div>
+        <div class="form-group"><label>Monto Total (USD)</label><input type="number" id="f-total" step="0.01" style="border-color:var(--accent)"></div>
+        <div class="form-group"><label>Total Cuotas</label><input type="number" id="f-total-cuotas" min="0" max="12" oninput="calcCuota()"></div>
+        <div class="form-group"><label>Valor Cuota (USD)</label><input type="number" id="f-valor-cuota" step="0.01" readonly></div>
+      </div>
+      <div class="form-group full" style="margin-top:12px"><label>Observaciones</label><textarea id="f-obs"></textarea></div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-fin')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveFin()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL DETALLE ═════════════════════════ -->
+<div class="modal-overlay" id="modal-detail">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="detail-title">Detalle del Contrato</h3>
+      <button class="modal-close" onclick="closeModal('modal-detail')">×</button>
+    </div>
+    <div class="modal-body" id="detail-body">Cargando...</div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-detail')">Cerrar</button>
+      <button class="btn btn-primary" id="detail-edit-btn">✏️ Editar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL ABONO ═══════════════════════════ -->
+<div class="modal-overlay" id="modal-abono" style="z-index: 1050;">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <h3>Registrar Abono</h3>
+      <button class="modal-close" onclick="closeModal('modal-abono')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="ab-cuota-id">
+      <div id="ab-cuota-info" style="padding:10px;background:var(--card);border-radius:8px;margin-bottom:16px;font-size:12px;color:var(--text2)"></div>
+      <div class="form-grid">
+        <div class="form-group"><label>Fecha de Pago</label><input type="date" id="ab-fecha"></div>
+        <div class="form-group"><label>Método de Pago</label>
+          <select id="ab-metodo" onchange="onMetodoPagoChange()">
+            <option>TRANSFERENCIA</option>
+            <option>EFECTIVO USD</option>
+            <option>EFECTIVO BS</option>
+            <option>PAGO MÓVIL</option>
+          </select>
+        </div>
+        <!-- Monto en Bs -->
+        <div class="form-group full" id="ab-row-bs">
+          <label>Monto a Abonar (Bs)</label>
+          <input type="number" id="ab-monto-bs" step="0.01" min="0.01" oninput="calcAbono('bs')" placeholder="Ej: 450,00">
+        </div>
+        <!-- Tasa BCV — oculto en efectivo -->
+        <div class="form-group" id="ab-row-tasa">
+          <label>Tasa BCV del Día</label>
+          <input type="number" id="ab-tasa" step="0.01" min="1" oninput="calcAbono('tasa')" placeholder="Ej: 40.50">
+        </div>
+        <!-- Monto en USD — oculto en efectivo -->
+        <div class="form-group" id="ab-row-usd">
+          <label>Equivalente en USD</label>
+          <input type="number" id="ab-usd" step="0.01" min="0" oninput="calcAbono('usd')" placeholder="Ej: 10.00" style="font-size:18px;font-weight:700;color:var(--accent2);border-color:var(--accent2)">
+        </div>
+        <!-- Número de referencia — oculto en efectivo -->
+        <div class="form-group full" id="ab-row-ref">
+          <label>N° de Referencia</label>
+          <input type="text" id="ab-referencia" placeholder="Ej: 00123456789">
+        </div>
+        <div class="form-group full"><label>Observaciones</label><textarea id="ab-obs" rows="2"></textarea></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-abono')">Cancelar</button>
+      <button class="btn btn-green" onclick="saveAbono()">💰 Registrar Abono</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL DETALLE RECUPERACIÓN ════════════════════ -->
+<div class="modal-overlay" id="modal-rec-detalle">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="rec-detail-title">Detalle Contrato</h3>
+      <button class="modal-close" onclick="closeModal('modal-rec-detalle')">×</button>
+    </div>
+    <div class="modal-body" id="rec-detail-body">Cargando...</div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-rec-detalle')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL BENEFICIARIO ════════════════════ -->
+<div class="modal-overlay" id="modal-ben">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <h3 id="mben-title">Nuevo Beneficiario</h3>
+      <button class="modal-close" onclick="closeModal('modal-ben')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="ben-id">
+      <div class="form-grid">
+        <div class="form-group full"><label>Nombre Completo</label><input type="text" id="b-nombre"></div>
+        <div class="form-group"><label>Cédula</label><input type="text" id="b-cedula"></div>
+        <div class="form-group"><label>Teléfono</label><input type="text" id="b-telefono"></div>
+        <div class="form-group"><label>Estado</label><select id="b-estado"><option value="">Seleccionar...</option></select></div>
+        <div class="form-group"><label>Municipio</label><input type="text" id="b-municipio"></div>
+        <div class="form-group"><label>Ciudad</label><input type="text" id="b-ciudad"></div>
+        <div class="form-group"><label>Parroquia</label><input type="text" id="b-parroquia"></div>
+        <div class="form-group"><label>CONPPA</label><input type="text" id="b-conppa"></div>
+        <div class="form-group"><label>Comunidad Pesquera</label><input type="text" id="b-comunidad"></div>
+        <div class="form-group"><label>Sexo</label><select id="b-sexo"><option value="">—</option><option>Masculino</option><option>Femenino</option></select></div>
+        <div class="form-group"><label>Fecha de Nacimiento</label><input type="date" id="b-fecha-nacimiento" onchange="calcularEdadBen()"></div>
+        <div class="form-group"><label>Edad</label><input type="number" id="b-edad" min="0" max="120" readonly></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-ben')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveBen()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL USUARIO ════════════════════════ -->
+<div class="modal-overlay" id="modal-usr">
+  <div class="modal modal-sm">
+    <div class="modal-header">
+      <h3 id="musr-title">Nuevo Usuario</h3>
+      <button class="modal-close" onclick="closeModal('modal-usr')">×</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="usr-id">
+      <div class="form-grid cols1">
+        <div class="form-group"><label>Usuario (login)</label><input type="text" id="u-username"></div>
+        <div class="form-group"><label>Nombre Completo</label><input type="text" id="u-nombre"></div>
+        <div class="form-group"><label>Contraseña <span id="u-pw-hint" style="color:var(--text2);font-size:10px">(dejar vacío para no cambiar)</span></label><input type="password" id="u-password"></div>
+        <div class="form-group"><label>Rol</label>
+          <select id="u-rol">
+            <option value="lector">Lector — solo consulta</option>
+            <option value="recaudacion">Recaudacion — gestión de cobros</option>
+            <option value="financiamiento">Financiamiento — gestión de contratos</option>
+            <option value="administrador">Administrador — acceso total</option>
+          </select>
+        </div>
+        <div class="form-group"><label>Estado</label>
+          <select id="u-activo"><option value="1">Activo</option><option value="0">Inactivo</option></select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-usr')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveUser()">💾 Guardar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL TOTAL RECAUDADO ═════════════════════ -->
+<div class="modal-overlay" id="modal-total-rec">
+  <div class="modal" style="max-width:500px">
+    <div class="modal-header">
+      <h3>Consulta de Recaudación Acumulada</h3>
+      <button class="modal-close" onclick="closeModal('modal-total-rec')">×</button>
+    </div>
+    <div class="modal-body">
+      <p style="font-size:12px; color:var(--text2); margin-bottom:15px">Seleccione el periodo para ver el desglose de ingresos por estado.</p>
+      
+      <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:20px">
+        <div class="form-group">
+          <label>Mes</label>
+          <select id="tot-mes" onchange="updateTotalRecModal()" style="width:100%; padding:10px; background:var(--navy2); color:var(--text); border:1px solid var(--border); border-radius:8px">
+            <option value="">Todos los meses</option>
+            <option value="01">Enero</option><option value="02">Febrero</option><option value="03">Marzo</option>
+            <option value="04">Abril</option><option value="05">Mayo</option><option value="06">Junio</option>
+            <option value="07">Julio</option><option value="08">Agosto</option><option value="09">Septiembre</option>
+            <option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>Año</label>
+          <select id="tot-anio" onchange="updateTotalRecModal()" style="width:100%; padding:10px; background:var(--navy2); color:var(--text); border:1px solid var(--border); border-radius:8px">
+            <!-- Se puebla dinámicamente -->
+          </select>
+        </div>
+      </div>
+      
+      <div style="max-height:350px; overflow-y:auto; background:rgba(0,0,0,0.2); border-radius:12px; border:1px solid var(--border)">
+        <table style="width:100%; border-collapse:collapse; font-size:13px">
+          <thead>
+            <tr style="text-align:left; background:var(--card2); position:sticky; top:0; z-index:1">
+              <th style="padding:12px">Estado</th>
+              <th style="padding:12px; text-align:right">Recaudado (USD)</th>
+            </tr>
+          </thead>
+          <tbody id="tot-tbody">
+            <tr><td colspan="2" style="padding:30px; text-align:center; color:var(--text2)">Seleccione un periodo para consultar</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="modal-footer" style="display:flex; justify-content:space-between; align-items:center; background:var(--navy2)">
+      <div>
+        <span style="font-size:12px; color:var(--text2); text-transform:uppercase; letter-spacing:0.5px">Total General</span>
+        <div id="tot-gr-total" style="font-size:24px; font-weight:700; color:var(--accent)">$0.00</div>
+      </div>
+      <button class="btn btn-gold" onclick="closeModal('modal-total-rec')">Entendido</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL CONFIGURACIÓN METAS ═════════════════ -->
+<div class="modal-overlay" id="modal-metas">
+  <div class="modal" style="max-width:850px">
+    <div class="modal-header">
+      <h3>Configuración de Metas por Estado</h3>
+      <button class="modal-close" onclick="closeModal('modal-metas')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="meta-header" style="background:var(--card); padding:15px; border-radius:10px; margin-bottom:20px">
+        <div>
+          <h4 style="margin:0; color:var(--gold)">Objetivos Mensuales</h4>
+          <p style="font-size:12px; color:var(--text2); margin:0">Asigne el monto meta para <span id="meta-periodo-nombre" style="color:var(--text); font-weight:600">...</span></p>
+        </div>
+        <div style="font-size:11px; color:var(--text2); text-align:right">
+          Sincronizado con el periodo del reporte actual.
+        </div>
+      </div>
+      <div id="meta-inputs-grid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:12px; max-height:450px; overflow-y:auto; padding-right:5px">
+        <!-- Se puebla dinámicamente -->
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-metas')">Cancelar</button>
+      <button class="btn btn-primary" onclick="saveMetas()" style="background:var(--green)">💾 Guardar Objetivos</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-solicitud">
+  <div class="modal" style="max-width:750px">
+    <div class="modal-header">
+      <h3 id="msol-title">Nueva Solicitud</h3>
+      <button class="modal-close" onclick="closeModal('modal-solicitud')">×</button>
+    </div>
+    <form id="form-solicitud" onsubmit="event.preventDefault();saveSolicitud()">
+      <div class="modal-body">
+        <input type="hidden" id="sol-id">
+        <div class="sec-title">Datos Personales</div>
+        <div class="form-grid cols2">
+          <div class="form-group">
+            <label>Fecha de Solicitud *</label>
+            <input type="date" id="f-sol-anio" required>
+          </div>
+          <div class="form-group">
+            <label>Nombre y Apellido *</label>
+            <input type="text" id="f-sol-nombre" required>
+          </div>
+          <div class="form-group">
+            <label>Cédula de Identidad *</label>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="f-sol-cedula" required style="flex:1">
+              <button type="button" class="btn btn-secondary" style="font-size:11px;white-space:nowrap" onclick="checkCedulaSol()">Verificar</button>
+            </div>
+            <div id="f-sol-cedula-result" style="font-size:11px;margin-top:3px"></div>
+          </div>
+          <div class="form-group">
+            <label>Teléfonos</label>
+            <input type="text" id="f-sol-telefonos">
+          </div>
+        </div>
+        <div class="sec-title" style="margin-top:14px">Ubicación</div>
+        <div class="form-grid cols2">
+          <div class="form-group">
+            <label>Estado</label>
+            <select id="f-sol-estado"></select>
+          </div>
+          <div class="form-group">
+            <label>Municipio</label>
+            <input type="text" id="f-sol-municipio">
+          </div>
+          <div class="form-group">
+            <label>Parroquia</label>
+            <input type="text" id="f-sol-parroquia">
+          </div>
+          <div class="form-group">
+            <label>Comunidad Pesquera</label>
+            <input type="text" id="f-sol-comunidad">
+          </div>
+          <div class="form-group">
+            <label>CONPPA</label>
+            <input type="text" id="f-sol-conppa">
+          </div>
+          <div class="form-group">
+            <label>Otro</label>
+            <input type="text" id="f-sol-otro">
+          </div>
+        </div>
+        <div class="sec-title" style="margin-top:14px">Información de Pesca</div>
+        <div class="form-grid cols2">
+          <div class="form-group">
+            <label>Artes de Pesca</label>
+            <input type="text" id="f-sol-artes">
+          </div>
+        </div>
+        <div class="sec-title" style="margin-top:14px">Tipos de Solicitud</div>
+        <div class="form-grid cols2">
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-reparacion-emb"> Reparación de Embarcación</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-emb-nueva"> Embarcación Nueva</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-reparacion-motor"> Reparación de Motor</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-motor-nuevo"> Motor Nuevo</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-actividades-conexas"> Actividades Conexas</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-tejiendo-redes"> Programa Tejiendo Redes</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-otras"> Otras Solicitudes</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-posee-financiamiento"> Posee Financiamiento Otorgado</label>
+          <label class="checkbox-label"><input type="checkbox" id="f-sol-acampada"> Acampada</label>
+        </div>
+        <div class="sec-title" style="margin-top:14px">Información Adicional</div>
+        <div class="form-grid cols2">
+          <div class="form-group">
+            <label>Observaciones</label>
+            <textarea id="f-sol-observaciones" rows="2"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-solicitud')">Cancelar</button>
+        <button type="submit" class="btn btn-primary">Guardar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-decidir-solicitud">
+  <div class="modal" style="max-width:450px">
+    <div class="modal-header">
+      <h3 id="mdec-title">Decidir Solicitud</h3>
+      <button class="modal-close" onclick="closeModal('modal-decidir-solicitud')">×</button>
+    </div>
+    <form id="form-decidir" onsubmit="event.preventDefault();decidirSolicitud()">
+      <div class="modal-body">
+        <input type="hidden" id="dec-sol-id">
+        <input type="hidden" id="dec-sol-accion">
+        <p style="font-size:13px;color:var(--text2);margin-bottom:12px" id="dec-sol-info">¿Está seguro?</p>
+        <div class="form-group">
+          <label>Comentario (opcional)</label>
+          <textarea id="dec-sol-comentario" rows="3"></textarea>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" onclick="closeModal('modal-decidir-solicitud')">Cancelar</button>
+        <button type="submit" class="btn btn-primary" id="dec-btn">Confirmar</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-solicitud-detalle" onclick="if(event.target===this)closeModal('modal-solicitud-detalle')">
+  <div class="modal" style="max-width:700px">
+    <div class="modal-header">
+      <h3 id="msd-title">Detalle de Solicitud</h3>
+      <button class="modal-close" onclick="closeModal('modal-solicitud-detalle')">×</button>
+    </div>
+    <div class="modal-body"></div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('modal-solicitud-detalle')">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script type="module" src="{{ url_for('static', filename='app/main.js') }}"></script>
+</body>
+</html>
