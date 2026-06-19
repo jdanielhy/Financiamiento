@@ -42,7 +42,7 @@ def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None,
         filters.append("COALESCE(NULLIF(f.anio, ''), to_char(NULLIF(f.fecha_contrato, '')::timestamp, 'YYYY'), to_char(f.creado::timestamp, 'YYYY')) = %s")
         params.append(anio_pago)
     if motores:
-        filters.append("f.artes_de_pesca ILIKE '%%MOTOR%%'")
+        filters.append("f.artes_de_pesca = 'MOTOR'")
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
 
     # Subquery base con agregaciones (sin window function deuda_total)
