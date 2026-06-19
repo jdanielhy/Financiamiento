@@ -167,7 +167,53 @@
 | Financiamientos | 3,747 |
 | Cuotas | 1,681 |
 | Errores importación | 0 |
-| Commits | 5 |
+| Commits | 7 |
+
+---
+
+## FASE 11 — RECUPERACIÓN: DETALLE COMPLETO + FINIQUITO ✅ COMPLETADA
+
+### showRecDetalle — Detalle de Contrato Expandido
+- [x] Extracción de pagos corregida: `d.cuotas[i].pagos` (no `d.pagos` que siempre es `[]`)
+- [x] Beneficiario, Cédula, Modalidad, Estado, Municipio, CONPPA
+- [x] Capital, Intereses, Monto Total, Cuotas (N × $XX.XX)
+- [x] Total Abonado, Total Restante (calculados desde cuotas)
+- [x] Estilo: header expandido con fondo semitransparente, grid cols3/cols4
+- [x] esbuild reconstruido: 70.4kb
+
+### Generación de Finiquito DOCX
+- [x] `services/finiquito_service.py`: genera DOCX desde plantilla `FORMATO FINIQUITO 2026.docx`
+- [x] Rellena: contrato (P7), beneficiario + cédula + estado (P11), mes en español (P16)
+- [x] Tabla: modalidad, estado, monto formateado, SOLVENTE (Row1)
+- [x] Mes en español: diccionario `{1:'enero', 2:'febrero', ...}` en vez de `strftime('%B')` inglés
+- [x] Formato USD: separador de miles + 2 decimales (`5,000.00`)
+
+### Ruta de Descarga
+- [x] `GET /api/financiamientos/<id>/finiquito` (relativo al blueprint)
+- [x] Validaciones: 404 si no existe, 400 si sin cuotas, 400 si hay cuotas impagas
+- [x] Retorna DOCX como `attachment` con `Content-Disposition` correcto
+- [x] Verificado: genera 175,209 bytes, contenido verificado (nombre, cédula, estado, tabla)
+- [x] Fix: ruta corregida de `/<int:fid>/finiquito` (no doble prefijo)
+
+### Botón en Frontend
+- [x] Botón "📄 Generar Finiquito" visible solo cuando todas las cuotas son "Pagada"
+- [x] Abre DOCX en nueva pestaña via `<a href=... target="_blank">`
+
+### Excedentes de Pago
+- [x] `_distribuir_excedente()` en `payment_service.py` ya implementado y verificado
+- [x] Si un abono excede el saldo de una cuota, el excedente se distribuye a las siguientes
+- [x] Todos los campos (monto_bs, tasa, monto_usd, método, referencia) se copian al excedente
+
+### Commits
+- `2f4256e` feat(recuperacion): detalle completo + finiquito DOCX + excedentes
+
+### Verificación
+| Test | Resultado |
+|------|-----------|
+| Pytest unit tests | 19/19 ✅ |
+| Finiquito mock data | 175KB DOCX, placeholders rellenados ✅ |
+| Finiquito datos reales (ID 3378) | 175KB DOCX, `MF-APU-0171-24-R`, `JOHANA BUSTAMANTE`, APURE, junio 2026 ✅ |
+| Month name Spanish | `junio` (no `June`) ✅ |
 
 ---
 
