@@ -1,9 +1,10 @@
 import logging
 from datetime import datetime
 import calendar
-from flask import Blueprint, request, jsonify, current_app
+from flask import Blueprint, request, jsonify, current_app, send_file
 from db.connection import get_db
 from utils.security import login_required, require_perm, log_action
+from services.finiquito_service import generar_finiquito_docx
 
 
 def _add_months(source_date, months):
@@ -365,3 +366,42 @@ def update_financiamiento(fid):
         conn.rollback()
         logger.error("update_financiamiento: %s", e)
         return jsonify({'error': 'Error al actualizar financiamiento'}), 500
+
+
+# ═══════════════════ FINIQUITO ═══════════════════
+
+@financiamientos_bp.route('/<int:fid>/finiquito')
+@login_required
+def finiquito(fid):
+    """Genera finiquito DOCX para un financiamiento con todas las cuotas pagadas."""
+    conn = get_db()
+    try:
+        f = conn.execute(
+            'SELECT * FROM financiamientos WHERE id=%s', (fid,)
+        ).fetchone()
+        if not f:
+            return jsonify({'error': 'Financiamiento no encontrado'}), 404
+
+        cuotas = conn.execute(
+            'SELECT * FROM cuotas WHERE financiamiento_id=%s ORDER BY numero_cuota', (fid,)
+        ).fetchall()
+
+        if not cuotas:
+            return jsonify({'error': 'Sin cuotas registradas'}), 400
+
+        todas_pagadas = all(c.get('estado_cuota') == 'Pagada' for c in cuotas)
+        if not todas_pagadas:
+            return jsonify({'error': 'No todas las cuotas están pagadas'}), 400
+
+        docx_bytes = generar_finiquito_docx(dict(f))
+        from flask import Response
+        return Response(
+            docx_bytes,
+            mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            headers={
+                'Content-Disposition': f'attachment; filename=FINIQUITO_{f.get("numero_contrato","SIN")}.docx'
+            }
+        )
+    except Exception as e:
+        logger.error("finiquito: %s", e)
+        return jsonify({'error': 'Error generando finiquito'}), 500

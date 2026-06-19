@@ -16,11 +16,18 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
     const d = await r.json();
     const f = d.financiamiento;
 
+    // Extract pagos from each cuota (d.pagos is always [])
     const pagosByCuota = {};
-    d.pagos.forEach(p => {
-      if (!pagosByCuota[p.cuota_id]) pagosByCuota[p.cuota_id] = [];
-      pagosByCuota[p.cuota_id].push(p);
-    });
+    for (const c of d.cuotas) {
+      if (c.pagos && c.pagos.length) {
+        pagosByCuota[c.id] = c.pagos;
+      }
+    }
+
+    // Totals
+    const totalAbonado = d.cuotas.reduce((s, c) => s + (c.total_abonado || 0), 0);
+    const totalRestante = d.cuotas.reduce((s, c) => s + (c.saldo_pendiente || 0), 0);
+    const todasPagadas = d.cuotas.length > 0 && d.cuotas.every(c => c.estado_cuota === 'Pagada');
 
     const cuotasHtml = d.cuotas.map(c => {
       const hist = pagosByCuota[c.id] || [];
@@ -66,12 +73,34 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
     }).join('');
 
     body.innerHTML = `
-      <div class="form-grid cols3" style="margin-bottom:14px">
-        <div><div class="stat-label">Contrato</div><div style="margin-top:4px;font-family:monospace">${escapeHTML(f.numero_contrato)||'—'}</div></div>
-        <div><div class="stat-label">Beneficiario</div><div style="margin-top:4px;font-weight:600">${escapeHTML(f.nombre_beneficiario)||'—'}</div></div>
-        <div><div class="stat-label">Estado</div><div style="margin-top:4px">${escapeHTML(f.estado)||'—'}</div></div>
+      <div style="background:rgba(255,255,255,.04);border-radius:8px;padding:14px;margin-bottom:14px">
+        <div class="form-grid cols3" style="margin-bottom:10px">
+          <div><div class="stat-label">Beneficiario</div><div style="margin-top:4px;font-weight:600">${escapeHTML(f.nombre_beneficiario)||'—'}</div></div>
+          <div><div class="stat-label">Cédula</div><div style="margin-top:4px;font-family:monospace">${escapeHTML(f.cedula_beneficiario)||'—'}</div></div>
+          <div><div class="stat-label">Modalidad</div><div style="margin-top:4px">${escapeHTML(f.modalidad)||'—'}</div></div>
+        </div>
+        <div class="form-grid cols3" style="margin-bottom:10px">
+          <div><div class="stat-label">Estado</div><div style="margin-top:4px">${escapeHTML(f.estado)||'—'}</div></div>
+          <div><div class="stat-label">Municipio</div><div style="margin-top:4px">${escapeHTML(f.municipio)||'—'}</div></div>
+          <div><div class="stat-label">CONPPA</div><div style="margin-top:4px">${escapeHTML(f.conppa)||'—'}</div></div>
+        </div>
+        <div class="form-grid cols4" style="margin-bottom:0">
+          <div><div class="stat-label">Capital</div><div style="margin-top:4px;font-family:monospace;color:var(--accent)">$${fmt(f.monto_capital_usd)}</div></div>
+          <div><div class="stat-label">Intereses</div><div style="margin-top:4px;font-family:monospace;color:var(--gold)">$${fmt(f.monto_intereses_usd)}</div></div>
+          <div><div class="stat-label">Monto Total</div><div style="margin-top:4px;font-family:monospace;font-weight:700">$${fmt(f.monto_total_usd)}</div></div>
+          <div><div class="stat-label">Cuotas</div><div style="margin-top:4px;font-family:monospace">${f.total_cuotas||0} × $${fmt(f.valor_cuota_usd)}</div></div>
+        </div>
+        <div class="form-grid cols2" style="margin-top:10px;margin-bottom:0">
+          <div><div class="stat-label">Total Abonado</div><div style="margin-top:4px;font-family:monospace;font-weight:700;color:var(--green)">$${fmt(totalAbonado)}</div></div>
+          <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-family:monospace;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}">$${fmt(totalRestante)}</div></div>
+        </div>
       </div>
-      <div class="sec-title">Cuotas</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div class="sec-title" style="margin:0">Cuotas</div>
+        ${todasPagadas
+          ? `<a class="btn btn-sm btn-gold" href="/fonpesca/api/financiamientos/${financiamientoId}/finiquito" target="_blank" style="text-decoration:none">📄 Generar Finiquito</a>`
+          : ''}
+      </div>
       ${d.cuotas.length ? cuotasHtml : '<p style="color:var(--text2);font-size:13px">Sin cuotas registradas</p>'}
     `;
   } catch (e) {
