@@ -154,6 +154,7 @@ export function calcAbono(field) {
 }
 
 export async function saveAbono() {
+  console.log('[ABONO] saveAbono called');
   const cuotaId = parseInt(document.getElementById('ab-cuota-id').value);
   const fecha = document.getElementById('ab-fecha').value;
   const metodo = document.getElementById('ab-metodo').value;
@@ -162,25 +163,32 @@ export async function saveAbono() {
   const referencia = document.getElementById('ab-referencia').value;
   const obs = document.getElementById('ab-obs').value;
   const isEfectivo = metodo.startsWith('EFECTIVO');
+  console.log('[ABONO] cuotaId:', cuotaId, 'montoBs:', montoBs, 'tasa:', tasa, 'metodo:', metodo, 'isEfectivo:', isEfectivo);
 
-  if (!cuotaId || montoBs <= 0) { showToast('Complete el monto', 'error'); return; }
-  if (!isEfectivo && tasa <= 0) { showToast('Ingrese la tasa BCV', 'error'); return; }
+  if (!cuotaId || montoBs <= 0) { console.warn('[ABONO] Validation failed: cuotaId or montoBs invalid'); showToast('Complete el monto', 'error'); return; }
+  if (!isEfectivo && tasa <= 0) { console.warn('[ABONO] Validation failed: tasa invalid for non-efectivo'); showToast('Ingrese la tasa BCV', 'error'); return; }
 
   try {
+    const payload = {
+      cuota_id: cuotaId,
+      fecha_pago: fecha,
+      metodo_pago: metodo,
+      monto_bs_abonado: montoBs,
+      tasa_bcv_dia: isEfectivo ? 1 : tasa,
+      numero_referencia: referencia,
+      observaciones: obs
+    };
+    console.log('[ABONO] Sending POST /fonpesca/api/abonos with payload:', payload);
     const r = await apiFetch('/fonpesca/api/abonos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        cuota_id: cuotaId,
-        fecha_pago: fecha,
-        metodo_pago: metodo,
-        monto_bs_abonado: montoBs,
-        tasa_bcv_dia: isEfectivo ? 1 : tasa,
-        numero_referencia: referencia,
-        observaciones: obs
-      })
+      body: JSON.stringify(payload)
     });
-    const d = await r.json();
+    console.log('[ABONO] Response status:', r.status, 'ok:', r.ok);
+    const text = await r.text();
+    console.log('[ABONO] Response body:', text);
+    let d;
+    try { d = JSON.parse(text); } catch(e) { console.error('[ABONO] Failed to parse response as JSON:', text); showToast('Error inesperado del servidor', 'error'); return; }
     if (!r.ok) { showToast(d.error || 'Error al registrar abono', 'error'); return; }
     showToast('Abono registrado: $' + (d.monto_usd || 0).toFixed(2), 'success');
     closeModal('modal-abono');
@@ -189,8 +197,8 @@ export async function saveAbono() {
     if (typeof window.loadRec === 'function') window.loadRec();
     if (typeof window.loadMot === 'function') window.loadMot();
   } catch (e) {
-    showToast('Error de conexión', 'error');
-    console.error('saveAbono:', e);
+    console.error('[ABONO] Exception:', e);
+    showToast('Error de conexión: ' + e.message, 'error');
   }
 }
 
