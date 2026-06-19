@@ -496,20 +496,40 @@ export async function loadReporteMensual() {
 // ═══════════════════ CONFIGURAR METAS ═══════════════════
 
 export async function toggleConfigMetas() {
-  const mesEl  = document.getElementById('rec-mes');
-  const anioEl = document.getElementById('rec-anio');
-  const mes  = mesEl?.value  || String(new Date().getMonth() + 1).padStart(2, '0');
-  const anio = anioEl?.value || String(new Date().getFullYear());
-  // Update header label
-  const labelEl = document.getElementById('meta-periodo-nombre');
-  if (labelEl) labelEl.textContent = `${getMesNombre(mes)} ${anio}`;
-  // Fetch current metas for this period
+  const metaMesEl  = document.getElementById('meta-mes');
+  const metaAnioEl = document.getElementById('meta-anio');
+
+  // On first open, populate year dropdown and sync with page filters
+  if (metaAnioEl && metaAnioEl.options.length <= 1) {
+    try {
+      const ry = await apiFetch('/fonpesca/api/anios');
+      const anios = await ry.json();
+      const years = (Array.isArray(anios) ? anios : []).filter(a => a !== 'TOTAL').sort((a,b) => Number(b)-Number(a));
+      years.forEach(a => { const o = document.createElement('option'); o.value = a; o.textContent = a; metaAnioEl.appendChild(o); });
+    } catch (_) {}
+  }
+
+  // Pre-select from page filters if available
+  const pageMes  = document.getElementById('rec-mes')?.value;
+  const pageAnio = document.getElementById('rec-anio')?.value;
+  if (pageMes  && metaMesEl)  metaMesEl.value  = pageMes;
+  if (pageAnio && metaAnioEl) metaAnioEl.value = pageAnio;
+
+  // Default to current month/year if nothing selected
+  if (metaMesEl  && !metaMesEl.value)  metaMesEl.value  = String(new Date().getMonth() + 1).padStart(2, '0');
+  if (metaAnioEl && !metaAnioEl.value) metaAnioEl.value = String(new Date().getFullYear());
+
+  // Fetch metas for selected period
+  const mes  = metaMesEl?.value  || String(new Date().getMonth() + 1).padStart(2, '0');
+  const anio = metaAnioEl?.value || String(new Date().getFullYear());
+
   let metas = {};
   try {
     const r = await apiFetch(`/fonpesca/api/metas?mes=${mes}&anio=${anio}`);
     const d = await r.json();
     if (d && typeof d === 'object' && !Array.isArray(d)) Object.entries(d).forEach(([estado, monto]) => { metas[estado] = monto; });
   } catch (_) {}
+
   // Populate grid
   const grid = document.getElementById('meta-inputs-grid');
   if (grid) {
@@ -527,11 +547,11 @@ export async function toggleConfigMetas() {
 // ═══════════════════ GUARDAR METAS ═══════════════════
 
 export async function saveMetas() {
-  const mesEl  = document.getElementById('rec-mes');
-  const anioEl = document.getElementById('rec-anio');
+  const mesEl  = document.getElementById('meta-mes');
+  const anioEl = document.getElementById('meta-anio');
   const mes  = mesEl?.value;
   const anio = anioEl?.value;
-  if (!mes || !anio) { showToast('Seleccione período (mes y año) en el filtro principal', 'error'); return; }
+  if (!mes || !anio) { showToast('Seleccione mes y año en el modal de metas', 'error'); return; }
   const inputs = document.querySelectorAll('#meta-inputs-grid input[data-estado]');
   const metas = {};
   inputs.forEach(inp => { metas[inp.dataset.estado] = parseFloat(inp.value) || 0; });

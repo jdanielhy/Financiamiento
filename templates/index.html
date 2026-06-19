@@ -857,12 +857,24 @@ tbody tr:last-child{border-bottom:none}
     </div>
     <div class="modal-body">
       <div class="meta-header" style="background:var(--card); padding:15px; border-radius:10px; margin-bottom:20px">
-        <div>
-          <h4 style="margin:0; color:var(--gold)">Objetivos Mensuales</h4>
-          <p style="font-size:12px; color:var(--text2); margin:0">Asigne el monto meta para <span id="meta-periodo-nombre" style="color:var(--text); font-weight:600">...</span></p>
-        </div>
-        <div style="font-size:11px; color:var(--text2); text-align:right">
-          Sincronizado con el periodo del reporte actual.
+        <div style="display:flex; align-items:center; gap:15px; flex-wrap:wrap">
+          <div style="flex:1">
+            <h4 style="margin:0; color:var(--gold)">Objetivos Mensuales</h4>
+            <p style="font-size:12px; color:var(--text2); margin:4px 0 0 0">Asigne el monto meta por estado para el periodo seleccionado</p>
+          </div>
+          <div style="display:flex; gap:8px; align-items:center">
+            <select id="meta-mes" style="padding:6px 10px; background:var(--navy2); color:var(--text); border:1px solid var(--border); border-radius:8px; font-size:13px">
+              <option value="">Mes</option>
+              <option value="01">Enero</option><option value="02">Febrero</option><option value="03">Marzo</option>
+              <option value="04">Abril</option><option value="05">Mayo</option><option value="06">Junio</option>
+              <option value="07">Julio</option><option value="08">Agosto</option><option value="09">Septiembre</option>
+              <option value="10">Octubre</option><option value="11">Noviembre</option><option value="12">Diciembre</option>
+            </select>
+            <select id="meta-anio" style="padding:6px 10px; background:var(--navy2); color:var(--text); border:1px solid var(--border); border-radius:8px; font-size:13px">
+              <option value="">Año</option>
+            </select>
+            <button class="btn btn-primary" onclick="toggleConfigMetas()" style="padding:6px 14px; font-size:12px; background:var(--gold); color:#000">Cargar</button>
+          </div>
         </div>
       </div>
       <div id="meta-inputs-grid" style="display:grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap:12px; max-height:450px; overflow-y:auto; padding-right:5px">
