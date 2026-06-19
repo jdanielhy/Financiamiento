@@ -153,6 +153,13 @@
 - `b8ee7cc` — Phase 9 bugfixes (11 archivos, 610 inserciones)
 - `221d224` — init() restructure
 - `006fc1c` — E2E fixes + execute_values fix
+- `2f4256e` — feat(recuperacion): detalle completo + finiquito DOCX + excedentes
+- `0ce7808` — docs: PROGRESO.md — fix finiquito tabla + font normalization
+- `f51908c` — fix(finiquito): boton debajo de montos con banner verde pagado
+- `076775c` — fix(detalle-contrato): fuentes y tamaños del código anterior
+- `29fb8ca` — fix: exportar financiamientos URL + endpoint recuperacion/total + detalle modalidad
+- `fb3e6ad` — fix: Reporte/Metas/Total Recaudado — frontend + backend
+- `52f9321` — fix: exportarReporteExcel on window + saveMetas + showModalTotalRec + toggleConfigMetas + updateTotalRecModal
 
 ---
 
@@ -167,7 +174,7 @@
 | Financiamientos | 3,747 |
 | Cuotas | 1,681 |
 | Errores importación | 0 |
-| Commits | 7 |
+| Commits | 10 |
 
 ---
 
@@ -261,6 +268,33 @@
 - **Bug**: `#tot-anio` nunca se poblaban las opciones
 - **Fix**: Ahora es `async`, carga años desde `/api/anios` y llena el select
 
-### Commits pendientes
-- fix: Reporte/Metas/Total Recaudado — frontend + backend corregidos
-- Pytest 19/19 ✅ | JS syntax checks ✅
+### Correcciones adicionales (commit `52f9321`)
+
+#### 6. `exportarReporteExcel` not on window
+- **Bug**: `chart.js` defines `exportarReporteExcel` but HTML `onclick` calls `window.exportarReporteExcel` — undefined
+- **Fix**: Added `window.exportarReporteExcel = exportarReporteExcel;` in `main.js` line 59
+
+#### 7. `saveMetas()` wrong element IDs + URL
+- **Bug**: Read `meta-mes`/`meta-anio` (no existen), POST a `/api/reportes/metas` (404)
+- **Fix**: Reads `rec-mes`/`rec-anio` (the selects on the page), POST to `/api/metas`
+
+#### 8. `showModalTotalRec` — async/await + currentYear scope
+- **Bug**: `updateTotalRecModal()` not awaited (race condition). `currentYear` referenced outside try/catch block (ReferenceError)
+- **Fix**: Added `await`. Replaced `currentYear` with inline `new Date().getFullYear().toString()`
+
+#### 9. `toggleConfigMetas` — dict vs array mismatch
+- **Bug**: Backend `/api/metas GET` returns `{ZULIA: 100, ...}` (dict), but frontend checked `Array.isArray(d)` — always false, grid never populated
+- **Fix**: Changed to `if (d && typeof d === 'object' && !Array.isArray(d))` then `Object.entries(d).forEach(([estado, monto]) => ...)`
+
+#### 10. `updateTotalRecModal` — all 23 states display
+- **Bug**: When `por_estado` is empty or partial, shows "Sin datos" or only matched states
+- **Fix**: Now renders all 23 ESTADOS with `$0` for missing states
+
+#### 11. Stale server process
+- **Bug**: Flask dev server wasn't restarting when code changed — por_estado returned empty because old code was running
+- **Verified**: After full server kill/restart, `por_estado` returns correctly: `[{'estado': 'AMAZONAS', 'monto_usd': '597.35'}]`
+
+### Commits
+- `fb3e6ad` fix: Reporte/Metas/Total Recaudado — frontend + backend corregidos
+- `52f9321` fix: exportarReporteExcel on window + saveMetas IDs/URL + showModalTotalRec async/await + toggleConfigMetas dict handling + updateTotalRecModal all-states display
+- Pytest 19/19 ✅ | esbuild 73.8kb minified ✅
