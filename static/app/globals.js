@@ -94,6 +94,7 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
           <div><div class="stat-label">Total Abonado</div><div style="margin-top:4px;color:var(--green);font-size:20px;font-weight:700" class="mono">$${fmt(totalAbonado)}</div></div>
           <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-size:20px;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}" class="mono">$${fmt(totalRestante)}</div></div>
         </div>
+        ${f.descripcion_insumo ? `<div class="sec-title" style="margin-top:16px">Insumos</div><p style="font-size:12px;color:var(--text2);line-height:1.6">${escapeHTML(f.descripcion_insumo)}</p>` : ''}
       </div>
       <div class="sec-title" style="margin:0 0 10px 0">Cuotas</div>
       ${d.cuotas.length ? cuotasHtml : '<p style="color:var(--text2);font-size:13px">Sin cuotas registradas</p>'}
