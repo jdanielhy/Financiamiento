@@ -185,6 +185,13 @@ def delete_financiamiento(fid):
 @require_perm('fin_write')
 def create_financiamiento():
     d = request.json
+    # Normalizar nombres de campos del frontend → DB
+    if 'sub_tipo' in d and 'sub_tipo_financiamiento' not in d:
+        d['sub_tipo_financiamiento'] = d.pop('sub_tipo')
+    if 'cantidad' in d and 'cantidad_insumos' not in d:
+        d['cantidad_insumos'] = d.pop('cantidad')
+    if 'gastos_admin_usd' in d and 'gastos_adm_usd' not in d:
+        d['gastos_adm_usd'] = d.pop('gastos_admin_usd')
     required = ['numero_contrato', 'cedula_beneficiario', 'nombre_beneficiario', 'modalidad', 'monto_total_usd', 'total_cuotas']
     missing = [f for f in required if not d.get(f)]
     if missing:
@@ -270,6 +277,13 @@ def create_financiamiento():
 @require_perm('fin_write')
 def update_financiamiento(fid):
     d = request.json
+    # Normalizar nombres de campos del frontend → DB
+    if 'sub_tipo' in d and 'sub_tipo_financiamiento' not in d:
+        d['sub_tipo_financiamiento'] = d.pop('sub_tipo')
+    if 'cantidad' in d and 'cantidad_insumos' not in d:
+        d['cantidad_insumos'] = d.pop('cantidad')
+    if 'gastos_admin_usd' in d and 'gastos_adm_usd' not in d:
+        d['gastos_adm_usd'] = d.pop('gastos_admin_usd')
     if not d.get('anio') and d.get('fecha_contrato'):
         d['anio'] = d['fecha_contrato'][:4]
     conn = get_db()
