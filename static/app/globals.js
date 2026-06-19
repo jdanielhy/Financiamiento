@@ -42,7 +42,7 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
             ${badgeCuota(c.estado_cuota)}
             ${state.ME.permisos?.includes('abonos_write') && c.estado_cuota !== 'Pagada'
               ? `<button class="btn btn-sm btn-green"
-                   onclick="openAbono(${c.id},'${escapeHTML(f.numero_contrato||'')}','${escapeHTML(f.nombre_beneficiario||'')}',${c.numero_cuota},${c.monto_cuota||0},${c.saldo_pendiente||0})">
+                   onclick="openAbono(${c.id},'${escapeHTML(f.numero_contrato||'')}','${escapeHTML(f.nombre_beneficiario||'')}',${c.numero_cuota},${c.monto_cuota||0},${c.saldo_pendiente||0},${f.tasa_bcv||0})">
                   + Abonar</button>` : ''}
           </div>
         </div>
@@ -114,13 +114,13 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
 
 // ═══════════════════ MODAL ABONO ═══════════════════
 
-export function openAbono(cuotaId, contrato, nombre, numCuota, monto, saldo) {
+export function openAbono(cuotaId, contrato, nombre, numCuota, monto, saldo, tasaBcv) {
   document.getElementById('ab-cuota-id').value = cuotaId;
   document.getElementById('ab-cuota-info').innerHTML =
     `<strong>${escapeHTML(contrato)}</strong> — ${escapeHTML(nombre)}<br>Cuota #${numCuota} | Monto: $${fmt(monto)} | Saldo: $${fmt(saldo)}`;
   document.getElementById('ab-fecha').value = new Date().toISOString().split('T')[0];
   document.getElementById('ab-monto-bs').value = '';
-  document.getElementById('ab-tasa').value = '';
+  document.getElementById('ab-tasa').value = (tasaBcv > 0) ? tasaBcv : '';
   document.getElementById('ab-usd').value = '';
   document.getElementById('ab-referencia').value = '';
   document.getElementById('ab-obs').value = '';
@@ -142,10 +142,14 @@ export function calcAbono(field) {
   const usd = parseFloat(document.getElementById('ab-usd').value) || 0;
   if (field === 'bs' && tasa > 0) {
     document.getElementById('ab-usd').value = (bs / tasa).toFixed(2);
-  } else if (field === 'tasa' && bs > 0) {
-    document.getElementById('ab-usd').value = (bs / tasa).toFixed(2);
-  } else if (field === 'usd' && usd > 0 && usd) {
+  } else if (field === 'usd' && tasa > 0) {
     document.getElementById('ab-monto-bs').value = (usd * tasa).toFixed(2);
+  } else if (field === 'tasa' && tasa > 0) {
+    if (bs > 0) {
+      document.getElementById('ab-usd').value = (bs / tasa).toFixed(2);
+    } else if (usd > 0) {
+      document.getElementById('ab-monto-bs').value = (usd * tasa).toFixed(2);
+    }
   }
 }
 

@@ -72,7 +72,7 @@ export async function showDetail(id) {
           ${badgeCuota(c.estado_cuota)}
           ${state.ME.permisos?.includes('abonos_write') && c.estado_cuota !== 'Pagada'
             ? `<button class="btn btn-sm btn-green"
-                 onclick="openAbono(${c.id},'${escapeHTML(f.numero_contrato||'')}','${escapeHTML(f.nombre_beneficiario||'')}',${c.numero_cuota},${c.monto_cuota||0},${c.saldo_pendiente||0})">
+                 onclick="openAbono(${c.id},'${escapeHTML(f.numero_contrato||'')}','${escapeHTML(f.nombre_beneficiario||'')}',${c.numero_cuota},${c.monto_cuota||0},${c.saldo_pendiente||0},${f.tasa_bcv||0})">
                 + Abonar</button>`
             : ''}
         </div>
