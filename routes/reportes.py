@@ -163,10 +163,37 @@ def total_recaudado():
           AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
     """
     row = conn.execute(sql, (mes, anio)).fetchone()
+
+    por_estado = []
+    if mes and anio:
+        sql2 = """
+            SELECT f.estado,
+                   ROUND(SUM(p.monto_usd_abonado)::numeric, 2) AS monto_usd
+            FROM pagos_detallados p
+            JOIN cuotas c ON p.cuota_id = c.id
+            JOIN financiamientos f ON c.financiamiento_id = f.id
+            WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s 
+              AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+            GROUP BY f.estado ORDER BY monto_usd DESC
+        """
+        por_estado = [dict(r) for r in conn.execute(sql2, (mes, anio)).fetchall()]
+    elif anio:
+        sql2 = """
+            SELECT f.estado,
+                   ROUND(SUM(p.monto_usd_abonado)::numeric, 2) AS monto_usd
+            FROM pagos_detallados p
+            JOIN cuotas c ON p.cuota_id = c.id
+            JOIN financiamientos f ON c.financiamiento_id = f.id
+            WHERE to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+            GROUP BY f.estado ORDER BY monto_usd DESC
+        """
+        por_estado = [dict(r) for r in conn.execute(sql2, (anio,)).fetchall()]
+
     return jsonify({
         'total_usd': float(row['total_usd']),
         'total_bs': float(row['total_bs']),
         'tasa_promedio': float(row['tasa_promedio']),
+        'por_estado': por_estado,
         'mes': mes,
         'anio': anio
     })

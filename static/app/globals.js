@@ -1,9 +1,10 @@
 // globals.js - Global functions called from inline onclick handlers
 
 import { apiFetch } from './api.js';
-import { escapeHTML, fmt, badgeCuota } from './utils.js';
+import { escapeHTML, fmt, badgeCuota, getMesNombre, ESTADOS } from './utils.js';
 import { openModal, closeModal, showToast } from './ui.js';
 import { state } from './state.js';
+import { renderReporteChart, setReporteData } from './chart.js';
 
 // ═══════════════════ DETALLE RECUPERACIÓN ═══════════════════
 
@@ -376,34 +377,61 @@ export function calcCuota() {
 
 // ═══════════════════ MODAL TOTAL RECAUDADO ═══════════════════
 
-export function showModalTotalRec() {
+export async function showModalTotalRec() {
   const now = new Date();
-  const mesSel = document.getElementById('tot-mes');
+  const mesSel  = document.getElementById('tot-mes');
   const anioSel = document.getElementById('tot-anio');
   if (mesSel) mesSel.value = String(now.getMonth() + 1).padStart(2, '0');
-  if (anioSel) anioSel.value = now.getFullYear();
+  // Populate year dropdown from /api/anios
+  if (anioSel && !anioSel.options.length) {
+    try {
+      const r = await apiFetch('/fonpesca/api/anios');
+      const years = await r.json();
+      const currentYear = new Date().getFullYear().toString();
+      let yrs = (years || []).filter(a => a && a.toString().toUpperCase() !== 'TOTAL').map(String);
+      if (!yrs.includes(currentYear)) yrs.push(currentYear);
+      yrs.sort((a, b) => b - a);
+      yrs.forEach(y => {
+        const o = document.createElement('option');
+        o.value = y; o.textContent = y;
+        anioSel.appendChild(o);
+      });
+      anioSel.value = currentYear;
+    } catch (_) {
+      anioSel.innerHTML = `<option value="${currentYear}">${currentYear}</option>`;
+    }
+  }
   updateTotalRecModal();
   openModal('modal-total-rec');
 }
 
 export async function updateTotalRecModal() {
-  const mes = document.getElementById('tot-mes')?.value;
-  const anio = document.getElementById('tot-anio')?.value;
-  const body = document.getElementById('tot-rec-body');
-  if (!body) return;
-  body.innerHTML = '<div class="loading">Calculando...</div>';
+  const mes = document.getElementById('tot-mes')?.value || '';
+  const anio = document.getElementById('tot-anio')?.value || new Date().getFullYear();
+  const tbody = document.getElementById('tot-tbody');
+  const elTotal = document.getElementById('tot-gr-total');
+  const elBs = document.getElementById('tot-gr-bs');
+  if (tbody) tbody.innerHTML = '<tr><td colspan="2" style="padding:20px;text-align:center;color:var(--text2)">Cargando...</td></tr>';
   try {
-    const r = await apiFetch(`/fonpesca/api/recuperacion/total?mes=${mes}&anio=${anio}`);
+    const url = `/fonpesca/api/recuperacion/total${mes ? '?mes=' + mes + '&anio=' + anio : '?anio=' + anio}`;
+    const r = await apiFetch(url);
     const d = await r.json();
-    body.innerHTML = `
-      <div style="text-align:center;padding:12px 0">
-        <div style="font-size:14px;color:var(--text2)">Total Recaudado</div>
-        <div style="font-size:32px;font-weight:700;color:var(--gold);margin:8px 0">$${fmt(d.total_usd || 0)}</div>
-        <div style="font-size:13px;color:var(--text2)">${fmt(d.total_bs || 0, 0)} Bs (Tasa: ${fmt(d.tasa_promedio || 0)})</div>
-      </div>
-    `;
+    if (tbody) {
+      if (!d.por_estado || d.por_estado.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="2" style="padding:20px;text-align:center;color:var(--text2)">Sin datos para este período</td></tr>';
+      } else {
+        tbody.innerHTML = d.por_estado.map(pe => `
+          <tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:10px 12px; font-weight:500">${escapeHTML(pe.estado)}</td>
+            <td style="padding:10px 12px; text-align:right; font-family:monospace">$${fmt(pe.monto_usd)}</td>
+          </tr>
+        `).join('');
+      }
+    }
+    if (elTotal) elTotal.textContent = `$${fmt(d.total_usd || 0)}`;
+    if (elBs) elBs.textContent = `${fmt(d.total_bs || 0, 0)} Bs`;
   } catch (e) {
-    body.innerHTML = '<p style="color:var(--red)">Error al calcular</p>';
+    if (tbody) tbody.innerHTML = '<tr><td colspan="2" style="padding:20px;text-align:center;color:var(--red)">Error al calcular</td></tr>';
   }
 }
 
@@ -428,27 +456,36 @@ export function exportarFinanciamientos() {
 export async function loadReporteMensual() {
   const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || new Date().getMonth().toString().padStart(2, '0');
   const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || new Date().getFullYear().toString();
+  const mod  = document.getElementById('rec-reporte-modulo');
   try {
-    const r = await apiFetch(`/fonpesca/api/reportes/reporte/mensual?mes=${mes}&anio=${anio}`);
+    const r = await apiFetch(`/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}`);
     const d = await r.json();
-    const tbody = document.getElementById('reporte-mensual-body');
-    if (!tbody) return;
-    if (!d.data || d.data.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text2)">Sin datos para este período</td></tr>';
-      return;
-    }
-    tbody.innerHTML = d.data.map(r => `
-      <tr>
-        <td>${escapeHTML(r.estado)}</td>
-        <td>${fmt(r.monto_recuperado_usd)}</td>
-        <td>${r.num_pagos}</td>
-        <td>${r.contratos_atendidos}</td>
-        <td>${fmt(r.monto_meta)}</td>
-      </tr>
-    `).join('');
-    const tfoot = document.getElementById('reporte-mensual-total');
-    if (tfoot) {
-      tfoot.innerHTML = `<strong>TOTAL:</strong> $${fmt(d.total_usd)} | Pagos: ${d.total_pagos} | Meta: $${fmt(d.total_meta)}`;
+    // Show the section
+    if (mod) mod.style.display = 'block';
+    // Fill header name
+    const elMes = document.getElementById('rep-mes-nombre');
+    if (elMes) elMes.textContent = `${getMesNombre(mes)} ${anio}`;
+    // Fill stats
+    const totalUsd   = d.total_usd   || 0;
+    const totalPagos = d.total_pagos || 0;
+    const totalMeta  = d.total_meta  || 0;
+    const porcentaje = totalMeta > 0 ? Math.min(100, Math.round((totalUsd / totalMeta) * 100)) : 0;
+    const elMeta = document.getElementById('rep-meta-global');
+    if (elMeta) elMeta.textContent = `$${fmt(totalMeta)}`;
+    const elRecuperado = document.getElementById('rep-total-usd');
+    if (elRecuperado) elRecuperado.textContent = `$${fmt(totalUsd)}`;
+    const elPct = document.getElementById('rep-porcentaje-global');
+    if (elPct) elPct.textContent = `${porcentaje}%`;
+    const elBar = document.getElementById('rep-bar-global');
+    if (elBar) elBar.style.width = `${porcentaje}%`;
+    const elPagos = document.getElementById('rep-total-pagos');
+    if (elPagos) elPagos.textContent = totalPagos;
+    const elEstados = document.getElementById('rep-total-estados');
+    if (elEstados) elEstados.textContent = d.data ? d.data.filter(r => r.monto_recuperado_usd > 0).length : 0;
+    // Render chart
+    if (d.data && d.data.length) {
+      renderReporteChart(d.data);
+      setReporteData(d);
     }
   } catch (e) {
     showToast('Error cargando reporte mensual', 'error');
@@ -457,11 +494,33 @@ export async function loadReporteMensual() {
 
 // ═══════════════════ CONFIGURAR METAS ═══════════════════
 
-export function toggleConfigMetas() {
-  const el = document.getElementById('modal-metas');
-  if (el) {
-    el.style.display = el.style.display === 'none' || !el.style.display ? 'flex' : 'none';
+export async function toggleConfigMetas() {
+  const mesEl  = document.getElementById('rec-mes');
+  const anioEl = document.getElementById('rec-anio');
+  const mes  = mesEl?.value  || String(new Date().getMonth() + 1).padStart(2, '0');
+  const anio = anioEl?.value || String(new Date().getFullYear());
+  // Update header label
+  const labelEl = document.getElementById('meta-periodo-nombre');
+  if (labelEl) labelEl.textContent = `${getMesNombre(mes)} ${anio}`;
+  // Fetch current metas for this period
+  let metas = {};
+  try {
+    const r = await apiFetch(`/fonpesca/api/metas?mes=${mes}&anio=${anio}`);
+    const d = await r.json();
+    if (Array.isArray(d)) d.forEach(m => { metas[m.estado] = m.monto_meta; });
+  } catch (_) {}
+  // Populate grid
+  const grid = document.getElementById('meta-inputs-grid');
+  if (grid) {
+    grid.innerHTML = ESTADOS.map(e => `
+      <div style="display:flex;flex-direction:column;gap:4px">
+        <label style="font-size:12px;color:var(--text2)">${e}</label>
+        <input type="number" min="0" step="0.01" data-estado="${e}" value="${metas[e] || 0}"
+          style="padding:8px 10px; background:var(--navy2); color:var(--text); border:1px solid var(--border); border-radius:8px; font-size:13px; width:100%; box-sizing:border-box" />
+      </div>
+    `).join('');
   }
+  openModal('modal-metas');
 }
 
 // ═══════════════════ GUARDAR METAS ═══════════════════

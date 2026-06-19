@@ -234,3 +234,33 @@
 | `run_local.py` | Waitress launcher (port 5000) |
 | `Dockerfile` | Multi-stage build para Docker |
 | `docker-compose.yml` | PostgreSQL + Flask service |
+
+---
+
+## FASE 10 — FRONTEND: REPORTE / METAS / TOTAL RECAUDADO ✅ COMPLETADA
+
+### Problemas Corregidos
+
+#### 1. Reporte Mensual (`loadReporteMensual`)
+- **Bug**: URL incorrecta (`/api/reportes/reporte/mensual`), nunca mostraba `rec-reporte-modulo`, nunca llenaba stats
+- **Fix**: URL corregida a `/api/reporte/mensual`, muestra `rec-reporte-modulo`, llena `rep-mes-nombre`, `rep-meta-global`, `rep-total-usd`, `rep-porcentaje-global`, `rep-bar-global`, `rep-total-pagos`, `rep-total-estados`, renderiza chart con `renderReporteChart()`
+
+#### 2. Configuración de Metas (`toggleConfigMetas`)
+- **Bug**: Solo hacía show/hide del modal, grid `#meta-inputs-grid` siempre vacío
+- **Fix**: Ahora es `async`, carga metas existentes via `/api/metas?mes=&anio=`, genera un input por cada uno de los 23 estados del array `ESTADOS` con `data-estado` attribute
+
+#### 3. Total Recaudado (`updateTotalRecModal`)
+- **Bug**: Buscaba `tot-rec-body` (no existe), solo mostraba totales sin desglose
+- **Fix**: Usa `tot-tbody`, llena filas por estado desde `d.por_estado`, usa `tot-gr-total` y `tot-gr-bs` para totales
+
+#### 4. Backend `/recuperacion/total`
+- **Agregado**: Campo `por_estado` — array de `{estado, monto_usd}` agrupado por estado
+- Filtra por mes+anio o solo anio
+
+#### 5. Modal Total Recaudado - `showModalTotalRec`
+- **Bug**: `#tot-anio` nunca se poblaban las opciones
+- **Fix**: Ahora es `async`, carga años desde `/api/anios` y llena el select
+
+### Commits pendientes
+- fix: Reporte/Metas/Total Recaudado — frontend + backend corregidos
+- Pytest 19/19 ✅ | JS syntax checks ✅
