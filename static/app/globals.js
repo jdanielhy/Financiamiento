@@ -387,21 +387,21 @@ export async function showModalTotalRec() {
     try {
       const r = await apiFetch('/fonpesca/api/anios');
       const years = await r.json();
-      const currentYear = new Date().getFullYear().toString();
+      const curYear = new Date().getFullYear().toString();
       let yrs = (years || []).filter(a => a && a.toString().toUpperCase() !== 'TOTAL').map(String);
-      if (!yrs.includes(currentYear)) yrs.push(currentYear);
+      if (!yrs.includes(curYear)) yrs.push(curYear);
       yrs.sort((a, b) => b - a);
       yrs.forEach(y => {
         const o = document.createElement('option');
         o.value = y; o.textContent = y;
         anioSel.appendChild(o);
       });
-      anioSel.value = currentYear;
+      anioSel.value = curYear;
     } catch (_) {
-      anioSel.innerHTML = `<option value="${currentYear}">${currentYear}</option>`;
+      anioSel.innerHTML = `<option value="${new Date().getFullYear()}">${new Date().getFullYear()}</option>`;
     }
   }
-  updateTotalRecModal();
+  await updateTotalRecModal();
   openModal('modal-total-rec');
 }
 
@@ -417,16 +417,17 @@ export async function updateTotalRecModal() {
     const r = await apiFetch(url);
     const d = await r.json();
     if (tbody) {
-      if (!d.por_estado || d.por_estado.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="2" style="padding:20px;text-align:center;color:var(--text2)">Sin datos para este período</td></tr>';
-      } else {
-        tbody.innerHTML = d.por_estado.map(pe => `
-          <tr style="border-bottom:1px solid var(--border)">
-            <td style="padding:10px 12px; font-weight:500">${escapeHTML(pe.estado)}</td>
-            <td style="padding:10px 12px; text-align:right; font-family:monospace">$${fmt(pe.monto_usd)}</td>
-          </tr>
-        `).join('');
-      }
+      const porEstado = d.por_estado || [];
+      const map = {};
+      porEstado.forEach(pe => { map[pe.estado] = pe.monto_usd; });
+      const rows = ESTADOS.map(e => {
+        const val = map[e] || 0;
+        return `<tr style="border-bottom:1px solid var(--border)">
+          <td style="padding:10px 12px; font-weight:500">${e}</td>
+          <td style="padding:10px 12px; text-align:right; font-family:monospace">$${fmt(val)}</td>
+        </tr>`;
+      }).join('');
+      tbody.innerHTML = rows || '<tr><td colspan="2" style="padding:20px;text-align:center;color:var(--text2)">Sin datos para este período</td></tr>';
     }
     if (elTotal) elTotal.textContent = `$${fmt(d.total_usd || 0)}`;
     if (elBs) elBs.textContent = `${fmt(d.total_bs || 0, 0)} Bs`;
@@ -507,7 +508,7 @@ export async function toggleConfigMetas() {
   try {
     const r = await apiFetch(`/fonpesca/api/metas?mes=${mes}&anio=${anio}`);
     const d = await r.json();
-    if (Array.isArray(d)) d.forEach(m => { metas[m.estado] = m.monto_meta; });
+    if (d && typeof d === 'object' && !Array.isArray(d)) Object.entries(d).forEach(([estado, monto]) => { metas[estado] = monto; });
   } catch (_) {}
   // Populate grid
   const grid = document.getElementById('meta-inputs-grid');
@@ -526,16 +527,16 @@ export async function toggleConfigMetas() {
 // ═══════════════════ GUARDAR METAS ═══════════════════
 
 export async function saveMetas() {
-  const mesEl  = document.getElementById('meta-mes');
-  const anioEl = document.getElementById('meta-anio');
+  const mesEl  = document.getElementById('rec-mes');
+  const anioEl = document.getElementById('rec-anio');
   const mes  = mesEl?.value;
   const anio = anioEl?.value;
-  if (!mes || !anio) { showToast('Seleccione período', 'error'); return; }
+  if (!mes || !anio) { showToast('Seleccione período (mes y año) en el filtro principal', 'error'); return; }
   const inputs = document.querySelectorAll('#meta-inputs-grid input[data-estado]');
   const metas = {};
   inputs.forEach(inp => { metas[inp.dataset.estado] = parseFloat(inp.value) || 0; });
   try {
-    const r = await apiFetch('/fonpesca/api/reportes/metas', {
+    const r = await apiFetch('/fonpesca/api/metas', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mes, anio, metas })

@@ -56,6 +56,7 @@ window.exportarFinanciamientos = exportarFinanciamientos;
 window.loadReporteMensual   = loadReporteMensual;
 window.toggleConfigMetas    = toggleConfigMetas;
 window.saveMetas            = saveMetas;
+window.exportarReporteExcel = exportarReporteExcel;
 
 // API fetch helper
 window.apiFetch = apiFetch;
