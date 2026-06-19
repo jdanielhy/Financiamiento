@@ -455,8 +455,8 @@ export function exportarFinanciamientos() {
 // ═══════════════════ REPORTE MENSUAL ═══════════════════
 
 export async function loadReporteMensual() {
-  const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || new Date().getMonth().toString().padStart(2, '0');
-  const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || new Date().getFullYear().toString();
+  const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
+  const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || String(new Date().getFullYear());
   const mod  = document.getElementById('rec-reporte-modulo');
   try {
     const r = await apiFetch(`/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}`);
