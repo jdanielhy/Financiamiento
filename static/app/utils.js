@@ -44,7 +44,7 @@ export function badgeCuota(estado) {
 }
 
 export function badgeRol(rol) {
-  const m = {administrador:'badge-red', financiamiento:'badge-gold', recaudacion:'badge-green', lector:'badge-gray'};
+  const m = {administrador:'badge-red', financiamiento:'badge-gold', recaudacion:'badge-green', lector:'badge-gray', atencion_ciudadana:'badge-blue'};
   return `<span class="badge ${m[rol]||'badge-gray'}">${escapeHTML(rol)}</span>`;
 }
 

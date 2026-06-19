@@ -177,6 +177,14 @@ async function init() {
       document.getElementById('nav-usuarios').style.display = 'flex';
       document.getElementById('nav-logs').style.display     = 'flex';
     }
+    if (me.rol === 'atencion_ciudadana') {
+      document.querySelectorAll('.nav-item[data-page]').forEach(n => {
+        if (n.dataset.page !== 'solicitudes') n.style.display = 'none';
+      });
+      document.querySelectorAll('.nav-group, .nav-sep').forEach(n => {
+        n.style.display = 'none';
+      });
+    }
     if (!me.permisos.includes('fin_write')) {
       const b = document.getElementById('btn-nuevo-fin');
       if (b) b.style.display = 'none';
@@ -197,7 +205,12 @@ async function init() {
   try {
     populateEstados();
     await loadAnios();
-    await loadDashboard();
+    if (me.rol === 'atencion_ciudadana') {
+      showPage(document.querySelector('.nav-item[data-page="solicitudes"]'));
+      await loaders.solicitudes();
+    } else {
+      await loadDashboard();
+    }
   } catch (e) {
     console.error('Dashboard load error:', e);
   }
