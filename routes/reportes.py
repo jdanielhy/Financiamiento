@@ -143,6 +143,34 @@ def reporte_mensual():
         'anio': anio
     })
 
+@reportes_bp.route('/recuperacion/total', methods=['GET'])
+@login_required
+def total_recaudado():
+    mes = request.args.get('mes', '')
+    anio = request.args.get('anio', '')
+    if not mes: mes = datetime.now().strftime('%m')
+    if not anio: anio = datetime.now().strftime('%Y')
+    conn = get_db()
+    sql = """
+        SELECT 
+            COALESCE(SUM(p.monto_usd_abonado), 0) AS total_usd,
+            COALESCE(SUM(p.monto_bs_abonado), 0)  AS total_bs,
+            CASE WHEN COUNT(*) > 0 
+                 THEN ROUND(SUM(p.tasa_bcv_dia)::numeric / COUNT(*), 2) 
+                 ELSE 0 END AS tasa_promedio
+        FROM pagos_detallados p
+        WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s 
+          AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+    """
+    row = conn.execute(sql, (mes, anio)).fetchone()
+    return jsonify({
+        'total_usd': float(row['total_usd']),
+        'total_bs': float(row['total_bs']),
+        'tasa_promedio': float(row['tasa_promedio']),
+        'mes': mes,
+        'anio': anio
+    })
+
 @reportes_bp.route('/metas', methods=['GET'])
 @login_required
 def get_metas():
@@ -313,9 +341,9 @@ def exportar_recuperacion():
         SELECT estado                                              AS "Estado",
                COUNT(DISTINCT cedula_beneficiario)                AS "Beneficiarios",
                COUNT(id)                                          AS "Total Cuotas",
-               SUM(CASE WHEN ec='Pagada'    THEN 1 ELSE 0 END)   AS "Pagadas",
-               SUM(CASE WHEN ec='Abonada'   THEN 1 ELSE 0 END)   AS "Abonadas",
-               SUM(CASE WHEN ec='Pendiente' THEN 1 ELSE 0 END)   AS "Pendientes",
+               SUM(CASE WHEN estado_cuota='Pagada'    THEN 1 ELSE 0 END)   AS "Pagadas",
+               SUM(CASE WHEN estado_cuota='Abonada'   THEN 1 ELSE 0 END)   AS "Abonadas",
+               SUM(CASE WHEN estado_cuota='Pendiente' THEN 1 ELSE 0 END)   AS "Pendientes",
                ROUND(SUM(monto_cuota)::numeric,2)                          AS "Total Cuotas (USD)",
                ROUND(SUM(total_abonado_bs)::numeric,2)                     AS "Total Abonado (Bs)",
                ROUND(SUM(total_abonado)::numeric,2)                        AS "Total Abonado (USD)",
@@ -327,6 +355,27 @@ def exportar_recuperacion():
     conn = get_db()
     df      = pd.read_sql(sql,         conn.conn, params=tuple(params))
     df_res  = pd.read_sql(resumen_sql, conn.conn, params=tuple(params2))
+    
+    # Renombrar columnas de inglés a español para el reporte
+    df.rename(columns={
+        'numero_contrato': 'N° Contrato',
+        'nombre_beneficiario': 'Beneficiario',
+        'cedula_beneficiario': 'Cédula',
+        'estado': 'Estado',
+        'municipio': 'Municipio',
+        'conppa': 'CONPPA',
+        'modalidad': 'Modalidad',
+        'numero_cuota': 'N° Cuota',
+        'monto_cuota': 'Monto Cuota (USD)',
+        'total_abonado_bs': 'Total Abonado (Bs)',
+        'total_abonado': 'Total Abonado (USD)',
+        'saldo': 'Saldo (USD)',
+        'estado_cuota': 'Estado Cuota',
+        'fechas_pagos': 'Fechas de Pago',
+        'montos_pagos': 'Abonos Parciales (USD)',
+        'tasas_bcv': 'Tasas BCV',
+        'referencias': 'N° Referencias',
+    }, inplace=True)
     
     # Calcular deuda_total en Python para el dataframe principal
     if not df.empty:

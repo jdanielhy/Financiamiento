@@ -91,6 +91,7 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
           <div><div class="stat-label">Monto Total</div><div style="margin-top:4px;color:var(--gold);font-size:20px;font-weight:700" class="mono">$${fmt(f.monto_total_usd)}</div></div>
           <div><div class="stat-label">Cuotas</div><div style="margin-top:4px;font-weight:700">${f.total_cuotas||0} × $${fmt(f.valor_cuota_usd)}</div></div>
           <div><div class="stat-label">Total Abonado</div><div style="margin-top:4px;color:var(--green);font-size:20px;font-weight:700" class="mono">$${fmt(totalAbonado)}</div></div>
+          <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-size:20px;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}" class="mono">$${fmt(totalRestante)}</div></div>
         </div>
       </div>
       <div class="sec-title" style="margin:0 0 10px 0">Cuotas</div>
@@ -419,7 +420,7 @@ export function exportarFinanciamientos() {
   const modalidad = document.getElementById('fin-modalidad')?.value || '';
   const anio      = document.getElementById('fin-anio')?.value || '';
   const params = new URLSearchParams({ q, estado, municipio, conppa, modalidad, anio });
-  window.location.href = '/fonpesca/api/reportes/exportar/financiamientos?' + params.toString();
+  window.location.href = '/fonpesca/api/exportar/financiamientos?' + params.toString();
 }
 
 // ═══════════════════ REPORTE MENSUAL ═══════════════════
