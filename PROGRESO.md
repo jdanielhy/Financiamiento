@@ -184,7 +184,7 @@
 ### Generación de Finiquito DOCX
 - [x] `services/finiquito_service.py`: genera DOCX desde plantilla `FORMATO FINIQUITO 2026.docx`
 - [x] Rellena: contrato (P7), beneficiario + cédula + estado (P11), mes en español (P16)
-- [x] Tabla: modalidad, estado, monto formateado, SOLVENTE (Row1)
+- [x] Tabla Row1: Cell0=`programa` (PESCA SUSTENTABLE), Cell1=`sub_tipo_financiamiento` (PESCA ARTESANAL PEQUEÑA ESCALA), Cell2=monto, Cell3=SOLVENTE
 - [x] Mes en español: diccionario `{1:'enero', 2:'febrero', ...}` en vez de `strftime('%B')` inglés
 - [x] Formato USD: separador de miles + 2 decimales (`5,000.00`)
 
@@ -204,15 +204,21 @@
 - [x] Si un abono excede el saldo de una cuota, el excedente se distribuye a las siguientes
 - [x] Todos los campos (monto_bs, tasa, monto_usd, método, referencia) se copian al excedente
 
+### Corrección de Tabla Finiquito + Font Normalization
+- [x] `finiquito_service.py`: Cell0 → `programa` (PESCA SUSTENTABLE), Cell1 → `sub_tipo_financiamiento` (no modalidad)
+- [x] `globals.js`: campos de texto con `font-size:14px` uniforme, montos con `font-size:15px` ligeramente mayor
+- [x] Cédula sin monospace — misma fuente que resto de campos
+- [x] esbuild reconstruido: 92.9kb
+
 ### Commits
 - `2f4256e` feat(recuperacion): detalle completo + finiquito DOCX + excedentes
+- `e731678` fix(finiquito): programa + sub_tipo_financiamiento + font normalization
 
 ### Verificación
 | Test | Resultado |
 |------|-----------|
 | Pytest unit tests | 19/19 ✅ |
-| Finiquito mock data | 175KB DOCX, placeholders rellenados ✅ |
-| Finiquito datos reales (ID 3378) | 175KB DOCX, `MF-APU-0171-24-R`, `JOHANA BUSTAMANTE`, APURE, junio 2026 ✅ |
+| Finiquito datos reales (ID 3378) | `['PESCA SUSTENTABLE', 'PESCA ARTESANAL PEQUEÑA ESCALA', '483.00', 'SOLVENTE']` ✅ |
 | Month name Spanish | `junio` (no `June`) ✅ |
 
 ---
