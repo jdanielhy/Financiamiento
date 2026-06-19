@@ -75,24 +75,24 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
     body.innerHTML = `
       <div style="background:rgba(255,255,255,.04);border-radius:8px;padding:14px;margin-bottom:14px">
         <div class="form-grid cols3" style="margin-bottom:10px">
-          <div><div class="stat-label">Beneficiario</div><div style="margin-top:4px;font-weight:600">${escapeHTML(f.nombre_beneficiario)||'—'}</div></div>
-          <div><div class="stat-label">Cédula</div><div style="margin-top:4px;font-family:monospace">${escapeHTML(f.cedula_beneficiario)||'—'}</div></div>
-          <div><div class="stat-label">Modalidad</div><div style="margin-top:4px">${escapeHTML(f.modalidad)||'—'}</div></div>
+          <div><div class="stat-label">Beneficiario</div><div style="margin-top:4px;font-size:14px;font-weight:600">${escapeHTML(f.nombre_beneficiario)||'—'}</div></div>
+          <div><div class="stat-label">Cédula</div><div style="margin-top:4px;font-size:14px">${escapeHTML(f.cedula_beneficiario)||'—'}</div></div>
+          <div><div class="stat-label">Modalidad</div><div style="margin-top:4px;font-size:14px">${escapeHTML(f.modalidad)||'—'}</div></div>
         </div>
         <div class="form-grid cols3" style="margin-bottom:10px">
-          <div><div class="stat-label">Estado</div><div style="margin-top:4px">${escapeHTML(f.estado)||'—'}</div></div>
-          <div><div class="stat-label">Municipio</div><div style="margin-top:4px">${escapeHTML(f.municipio)||'—'}</div></div>
-          <div><div class="stat-label">CONPPA</div><div style="margin-top:4px">${escapeHTML(f.conppa)||'—'}</div></div>
+          <div><div class="stat-label">Estado</div><div style="margin-top:4px;font-size:14px">${escapeHTML(f.estado)||'—'}</div></div>
+          <div><div class="stat-label">Municipio</div><div style="margin-top:4px;font-size:14px">${escapeHTML(f.municipio)||'—'}</div></div>
+          <div><div class="stat-label">CONPPA</div><div style="margin-top:4px;font-size:14px">${escapeHTML(f.conppa)||'—'}</div></div>
         </div>
         <div class="form-grid cols4" style="margin-bottom:0">
-          <div><div class="stat-label">Capital</div><div style="margin-top:4px;font-family:monospace;color:var(--accent)">$${fmt(f.monto_capital_usd)}</div></div>
-          <div><div class="stat-label">Intereses</div><div style="margin-top:4px;font-family:monospace;color:var(--gold)">$${fmt(f.monto_intereses_usd)}</div></div>
-          <div><div class="stat-label">Monto Total</div><div style="margin-top:4px;font-family:monospace;font-weight:700">$${fmt(f.monto_total_usd)}</div></div>
-          <div><div class="stat-label">Cuotas</div><div style="margin-top:4px;font-family:monospace">${f.total_cuotas||0} × $${fmt(f.valor_cuota_usd)}</div></div>
+          <div><div class="stat-label">Capital</div><div style="margin-top:4px;font-size:15px;font-weight:600;color:var(--accent)">$${fmt(f.monto_capital_usd)}</div></div>
+          <div><div class="stat-label">Intereses</div><div style="margin-top:4px;font-size:15px;font-weight:600;color:var(--gold)">$${fmt(f.monto_intereses_usd)}</div></div>
+          <div><div class="stat-label">Monto Total</div><div style="margin-top:4px;font-size:15px;font-weight:700">$${fmt(f.monto_total_usd)}</div></div>
+          <div><div class="stat-label">Cuotas</div><div style="margin-top:4px;font-size:15px;font-weight:600">${f.total_cuotas||0} × $${fmt(f.valor_cuota_usd)}</div></div>
         </div>
         <div class="form-grid cols2" style="margin-top:10px;margin-bottom:0">
-          <div><div class="stat-label">Total Abonado</div><div style="margin-top:4px;font-family:monospace;font-weight:700;color:var(--green)">$${fmt(totalAbonado)}</div></div>
-          <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-family:monospace;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}">$${fmt(totalRestante)}</div></div>
+          <div><div class="stat-label">Total Abonado</div><div style="margin-top:4px;font-size:15px;font-weight:700;color:var(--green)">$${fmt(totalAbonado)}</div></div>
+          <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-size:15px;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}">$${fmt(totalRestante)}</div></div>
         </div>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">

@@ -51,9 +51,10 @@ def generar_finiquito_docx(financiamiento: dict) -> bytes:
         if len(table.rows) > 1:
             row = table.rows[1]
             cells = row.cells
-            modalidad = financiamiento.get('modalidad', 'N/D')
-            cells[0].text = f'\n{modalidad}\n'
-            cells[1].text = f'\n{estado}\n'
+            programa = financiamiento.get('programa', 'FONPESCA')
+            tipo_fin = financiamiento.get('sub_tipo_financiamiento') or financiamiento.get('tipo_financiamiento') or financiamiento.get('modalidad', 'N/D')
+            cells[0].text = f'\n{programa}\n'
+            cells[1].text = f'\n{tipo_fin}\n'
             cells[2].text = f'\n{monto}\n'
 
     buf = io.BytesIO()
