@@ -319,3 +319,35 @@
 
 ### Commits
 - Pytest 19/19 ✅ | esbuild 74.9kb ✅ | Server restarted ✅
+
+---
+
+## FASE 11 — ROL ATENCIÓN CIUDADANA ✅ COMPLETADA
+
+### Problema
+- Rol "Atención Ciudadana" existía en backend (PERMISOS) pero faltaba en frontend
+- No se podía crear usuarios con este rol desde la UI
+- No había restricción visual de nav ni protección backend
+
+### Cambios realizados
+1. **Dropdown usuarios** (`index.html`): Agregado `atencion_ciudadana` como opción
+2. **Badge color** (`utils.js`): `badge-blue` para este rol
+3. **Nav restrictiva** (`main.js`): Oculta TODA la nav excepto "Solicitudes"
+4. **Redirección init** (`main.js`): Al iniciar sesión, va directo a página de Solicitudes
+5. **Backend**: Ya existía `@require_perm('solicitudes_write')` en POST/PUT — ✅
+6. **Backend**: `@require_perm('usuarios')` en GET/POST/PUT/DELETE usuarios — ✅ 403
+
+### Permisos del rol
+```python
+'atencion_ciudadana': {'solicitudes', 'solicitudes_write'}
+```
+- ✅ Ver solicitudes
+- ✅ Crear/editar solicitudes
+- ❌ Aprobar/rechazar solicitudes (requiere `solicitudes_approve`)
+- ❌ Ver dashboard, financiamientos, beneficiarios, recuperación
+- ❌ Crear/editar financiamientos, beneficiarios, abonos
+- ❌ Ver usuarios, logs
+
+### Commits
+- `1088573` feat(roles): agregar rol Atención Ciudadana — solo ver/crear solicitudes
+- Pytest 19/19 ✅ | esbuild 75.3kb ✅
