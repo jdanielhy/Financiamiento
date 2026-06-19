@@ -360,12 +360,15 @@ export async function saveFin() {
 
 export function calcMontos() {
   const costo = parseFloat(document.getElementById('f-costo').value) || 0;
+  if (costo) {
+    document.getElementById('f-gastos').value = (costo * 0.07).toFixed(2);
+  }
   const gastos = parseFloat(document.getElementById('f-gastos').value) || 0;
-  const capital = parseFloat(document.getElementById('f-capital').value) || 0;
-  const intereses = parseFloat(document.getElementById('f-intereses').value) || 0;
-  const total = costo + gastos + capital;
-  const totalConIntereses = total * (1 + intereses / 100);
-  document.getElementById('f-total').value = totalConIntereses.toFixed(2);
+  document.getElementById('f-capital').value = (costo + gastos).toFixed(2);
+  const cap = parseFloat(document.getElementById('f-capital').value) || 0;
+  const pct = parseFloat(document.getElementById('f-intereses').value) || 0;
+  const total = cap + (cap * pct / 100);
+  document.getElementById('f-total').value = total.toFixed(2);
   calcCuota();
 }
 
