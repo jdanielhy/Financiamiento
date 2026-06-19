@@ -95,13 +95,15 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
           <div><div class="stat-label">Total Restante</div><div style="margin-top:4px;font-size:15px;font-weight:700;color:${totalRestante>0?'var(--red)':'var(--green)'}">$${fmt(totalRestante)}</div></div>
         </div>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-        <div class="sec-title" style="margin:0">Cuotas</div>
-        ${todasPagadas
-          ? `<a class="btn btn-sm btn-gold" href="/fonpesca/api/financiamientos/${financiamientoId}/finiquito" target="_blank" style="text-decoration:none">📄 Generar Finiquito</a>`
-          : ''}
-      </div>
+      <div class="sec-title" style="margin:0 0 10px 0">Cuotas</div>
       ${d.cuotas.length ? cuotasHtml : '<p style="color:var(--text2);font-size:13px">Sin cuotas registradas</p>'}
+      ${todasPagadas
+        ? `<div style="margin-top:20px;padding:16px;background:rgba(45,198,83,0.1);border:1px solid var(--green);border-radius:10px;text-align:center">
+            <h4 style="color:var(--green);margin-bottom:8px">¡Contrato Totalmente Pagado!</h4>
+            <p style="font-size:12px;color:var(--text2);margin-bottom:12px">El beneficiario ha cumplido con todas sus obligaciones financieras.</p>
+            <a class="btn btn-green" href="/fonpesca/api/financiamientos/${financiamientoId}/finiquito" target="_blank" style="text-decoration:none">📄 Generar Finiquito de Solvencia</a>
+          </div>`
+        : ''}
     `;
   } catch (e) {
     body.innerHTML = '<p style="color:var(--red)">Error al cargar detalle</p>';
