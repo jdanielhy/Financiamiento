@@ -220,7 +220,8 @@ def create_financiamiento():
                 d.get('observaciones')
             )
         )
-        fin_id  = c.lastrowid
+        row = c.fetchone()
+        fin_id = row['id'] if row else None
         if not fin_id:
             conn.rollback()
             return jsonify({'error': 'Ya existe un financiamiento con ese número de contrato'}), 409
@@ -234,7 +235,7 @@ def create_financiamiento():
                 for i in range(1, total_c + 1)
             ]
             execute_values(
-                c.cur,
+                c,
                 'INSERT INTO cuotas(financiamiento_id,numero_contrato,numero_cuota,monto_cuota,fecha_cuota) VALUES %s',
                 cuota_rows
             )
@@ -323,7 +324,7 @@ def update_financiamiento(fid):
                     for i in range(existentes_count + 1, total_c + 1)
                 ]
                 execute_values(
-                    cur.cur,
+                    cur,
                     'INSERT INTO cuotas(financiamiento_id,numero_contrato,numero_cuota,monto_cuota,fecha_cuota) VALUES %s',
                     nuevas
                 )
