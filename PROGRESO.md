@@ -125,7 +125,34 @@
 - [x] **Nombres normalizados**: FALCON→FALCÓN, BOLIVAR→BOLÍVAR, ANZOATEGUI→ANZOÁTEGUI, GUARICO→GUÁRICO.
 - [x] **BUGFIX CSRF login**: `auth_bp` añadido a `csrf.exempt()` en `app_factory.py` — login API retornaba 400 sin esto.
 - [x] **Endpoint `/resumen` modificado**: LEFT JOIN contra lista de 24 estados (23 estados + Distrito Capital). Estados sin financiamientos aparecen con 0. LARA aparece con 0 registros.
-- [x] **Commits**: `dd779d4` (inicial), `e488796` (docs).
+
+---
+
+## FASE 10 — VERIFICACIÓN E2E + FIXES FINALES ✅ COMPLETADA
+
+### Bugs encontrados y corregidos
+- [x] **`routes/financiamientos.py`**: `c.lastrowid` → `row = c.fetchone(); fin_id = row['id']` (psycopg2 DictCursor + `RETURNING id`).
+- [x] **`routes/financiamientos.py`**: `execute_values(c.cur, ...)` → `execute_values(c, ...)` (c es cursor raw, no ConnWrapper). Mismo fix para `cur.cur`.
+- [x] **`test_e2e.py`**: API `/resumen` retorna `estados` (no `entidades`), `monto_total` (no `monto_financiado`).
+- [x] **`test_e2e.py`**: POST `/financiamientos` requiere `monto_total_usd` + `total_cuotas` (no `monto_total`/`plazo_meses`).
+- [x] **`test_e2e.py`**: POST `/solicitudes` requiere `nombre_apellido` + `cedula_identidad`.
+- [x] **`test_e2e.py`**: `/recuperacion/detalle-contrato/<cuota_id>` usa `cuota_id` de `/cuotas/pendientes`.
+- [x] **`test_e2e.py`**: Reportes blueprint registrado en `/fonpesca/api` directamente (sin prefijo `/reportes/`).
+- [x] **`test_e2e.py`**: Manejo de respuestas binarias (Excel) sin decodificar como UTF-8.
+- [x] **`test_e2e.py`**: Datos únicos para POST via `uuid.uuid4()` (evita duplicados entre corridas).
+
+### Resultados finales
+| Suite | Resultado |
+|-------|-----------|
+| **E2E (test_e2e.py)** | **64/64 ✅** |
+| **Unit (pytest)** | **19/19 ✅** |
+
+### Commits finales
+- `dd779d4` — Commit inicial
+- `e488796` — Documentación
+- `b8ee7cc` — Phase 9 bugfixes (11 archivos, 610 inserciones)
+- `221d224` — init() restructure
+- `006fc1c` — E2E fixes + execute_values fix
 
 ---
 
@@ -134,13 +161,13 @@
 ### Métricas del proyecto
 | Métrica | Valor |
 |---------|-------|
-| Tests | 19/19 ✅ |
+| Tests unitarios | 19/19 ✅ |
+| Tests E2E | 64/64 ✅ |
 | Beneficiarios | 4,003 |
 | Financiamientos | 3,747 |
 | Cuotas | 1,681 |
 | Errores importación | 0 |
-| Archivos commit | 53 |
-| Líneas de código | ~6,152 |
+| Commits | 5 |
 
 ---
 
