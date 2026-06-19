@@ -79,14 +79,15 @@ export async function exportarReporteExcel() {
   if (!currentReporteData || !currentReporteData.data.length) return;
   const mes  = currentReporteData.mes;
   const anio = currentReporteData.anio;
+  const isMotores = currentReporteData.isMotores || false;
   try {
-    const r = await apiFetch(`/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}`);
+    const r = await apiFetch(`/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`);
     if (!r.ok) { alert('Error al generar reporte'); return; }
     const blob = await r.blob();
     const url  = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Reporte_Recuperacion_${getMesNombre(mes)}_${anio}.xlsx`;
+    link.download = `Reporte_${isMotores ? 'Motores' : 'Recuperacion'}_${getMesNombre(mes)}_${anio}.xlsx`;
     link.click();
     URL.revokeObjectURL(url);
   } catch (e) {

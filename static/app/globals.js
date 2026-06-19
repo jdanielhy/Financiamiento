@@ -9,6 +9,8 @@ import { renderReporteChart, setReporteData } from './chart.js';
 // ═══════════════════ DETALLE RECUPERACIÓN ═══════════════════
 
 export async function showRecDetalle(financiamientoId, cuotaId) {
+  state.recDetalleFinId = financiamientoId;
+  state.recDetalleCuotaId = cuotaId;
   openModal('modal-rec-detalle');
   const body = document.getElementById('rec-detail-body');
   body.innerHTML = '<div class="loading">Cargando...</div>';
@@ -154,7 +156,6 @@ export function calcAbono(field) {
 }
 
 export async function saveAbono() {
-  console.log('[ABONO] saveAbono called');
   const cuotaId = parseInt(document.getElementById('ab-cuota-id').value);
   const fecha = document.getElementById('ab-fecha').value;
   const metodo = document.getElementById('ab-metodo').value;
@@ -163,10 +164,9 @@ export async function saveAbono() {
   const referencia = document.getElementById('ab-referencia').value;
   const obs = document.getElementById('ab-obs').value;
   const isEfectivo = metodo.startsWith('EFECTIVO');
-  console.log('[ABONO] cuotaId:', cuotaId, 'montoBs:', montoBs, 'tasa:', tasa, 'metodo:', metodo, 'isEfectivo:', isEfectivo);
 
-  if (!cuotaId || montoBs <= 0) { console.warn('[ABONO] Validation failed: cuotaId or montoBs invalid'); showToast('Complete el monto', 'error'); return; }
-  if (!isEfectivo && tasa <= 0) { console.warn('[ABONO] Validation failed: tasa invalid for non-efectivo'); showToast('Ingrese la tasa BCV', 'error'); return; }
+  if (!cuotaId || montoBs <= 0) { showToast('Complete el monto', 'error'); return; }
+  if (!isEfectivo && tasa <= 0) { showToast('Ingrese la tasa BCV', 'error'); return; }
 
   try {
     const payload = {
@@ -178,26 +178,25 @@ export async function saveAbono() {
       numero_referencia: referencia,
       observaciones: obs
     };
-    console.log('[ABONO] Sending POST /fonpesca/api/abonos with payload:', payload);
     const r = await apiFetch('/fonpesca/api/abonos', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
-    console.log('[ABONO] Response status:', r.status, 'ok:', r.ok);
-    const text = await r.text();
-    console.log('[ABONO] Response body:', text);
-    let d;
-    try { d = JSON.parse(text); } catch(e) { console.error('[ABONO] Failed to parse response as JSON:', text); showToast('Error inesperado del servidor', 'error'); return; }
+    const d = await r.json();
     if (!r.ok) { showToast(d.error || 'Error al registrar abono', 'error'); return; }
     showToast('Abono registrado: $' + (d.monto_usd || 0).toFixed(2), 'success');
     closeModal('modal-abono');
+    // Refresh the detail modal if it's open
+    if (state.recDetalleFinId) {
+      showRecDetalle(state.recDetalleFinId, state.recDetalleCuotaId);
+    }
     // Reload current page data
     if (typeof window.loadFin === 'function') window.loadFin();
     if (typeof window.loadRec === 'function') window.loadRec();
     if (typeof window.loadMot === 'function') window.loadMot();
   } catch (e) {
-    console.error('[ABONO] Exception:', e);
+    console.error('saveAbono:', e);
     showToast('Error de conexión: ' + e.message, 'error');
   }
 }
@@ -473,9 +472,10 @@ export function exportarFinanciamientos() {
 export async function loadReporteMensual() {
   const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
   const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || String(new Date().getFullYear());
+  const isMotores = !!document.getElementById('page-motores')?.classList.contains('active');
   const mod  = document.getElementById('rec-reporte-modulo');
   try {
-    const r = await apiFetch(`/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}`);
+    const r = await apiFetch(`/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`);
     const d = await r.json();
     // Show the section
     if (mod) mod.style.display = 'block';
@@ -501,6 +501,7 @@ export async function loadReporteMensual() {
     if (elEstados) elEstados.textContent = d.data ? d.data.filter(r => r.monto_recuperado_usd > 0).length : 0;
     // Render chart
     if (d.data && d.data.length) {
+      d.isMotores = isMotores;
       renderReporteChart(d.data);
       setReporteData(d);
     }

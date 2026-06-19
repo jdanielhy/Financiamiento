@@ -98,11 +98,13 @@ def resumen():
 def reporte_mensual():
     mes = request.args.get('mes', '')
     anio = request.args.get('anio', '')
+    motores = request.args.get('motores', '') == '1'
     if not mes: mes = datetime.now().strftime('%m')
     if not anio: anio = datetime.now().strftime('%Y')
     
     conn = get_db()
-    sql = """
+    motores_filter = "AND f.artes_de_pesca = 'MOTOR'" if motores else ""
+    sql = f"""
         SELECT 
             f.estado,
             ROUND(SUM(p.monto_usd_abonado)::numeric, 2) as monto_recuperado_usd,
@@ -113,6 +115,7 @@ def reporte_mensual():
         JOIN financiamientos f ON c.financiamiento_id = f.id
         WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s 
           AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+          {motores_filter}
         GROUP BY f.estado
         ORDER BY monto_recuperado_usd DESC
     """
@@ -160,13 +163,15 @@ def reporte_excel():
 
     mes  = request.args.get('mes', '')
     anio = request.args.get('anio', '')
+    motores = request.args.get('motores', '') == '1'
     if not mes:  mes  = datetime.now().strftime('%m')
     if not anio: anio = datetime.now().strftime('%Y')
 
     conn = get_db()
+    motores_filter = "AND f.artes_de_pesca = 'MOTOR'" if motores else ""
 
     # ── Data ──
-    rows = conn.execute("""
+    rows = conn.execute(f"""
         SELECT f.estado,
                ROUND(SUM(p.monto_usd_abonado)::numeric, 2) AS monto_usd,
                COUNT(DISTINCT p.id) AS num_pagos,
@@ -176,6 +181,7 @@ def reporte_excel():
         JOIN financiamientos f ON c.financiamiento_id = f.id
         WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s
           AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+          {motores_filter}
         GROUP BY f.estado
         ORDER BY monto_usd DESC
     """, (mes, anio)).fetchall()

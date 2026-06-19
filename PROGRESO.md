@@ -1,6 +1,6 @@
 # Progreso del Proyecto FONPESCA — Resumen Actualizado
 
-**Última actualización:** 2026-06-18
+**Última actualización:** 2026-06-19
 
 ---
 
@@ -298,3 +298,24 @@
 - `fb3e6ad` fix: Reporte/Metas/Total Recaudado — frontend + backend corregidos
 - `52f9321` fix: exportarReporteExcel on window + saveMetas IDs/URL + showModalTotalRec async/await + toggleConfigMetas dict handling + updateTotalRecModal all-states display
 - Pytest 19/19 ✅ | esbuild 73.8kb minified ✅
+
+---
+
+## FASE 10 — REPORTE SOLO MOTORES ✅ COMPLETADA
+
+### Problema
+- Reporte desde la pestaña "Motores" mostraba TODOS los financiamientos, no solo motores
+
+### Cambios realizados
+1. **Backend `/api/reporte/mensual`**: Acepta parámetro `motores=1`, agrega filtro `AND f.artes_de_pesca = 'MOTOR'` a la consulta SQL
+2. **Backend `/api/reporte/excel`**: Mismo filtro aplicado para exportación XLSX
+3. **Frontend `globals.js:loadReporteMensual()`**: Detecta si estamos en pestaña Motores (`page-motores.active`) y pasa `&motores=1` al API
+4. **Frontend `chart.js:exportarReporteExcel()`**: Lee `currentReporteData.isMotores` para exportar solo motores
+5. **Nombre archivo descargado**: `Reporte_Motores_Enero_2026.xlsx` vs `Reporte_Recuperacion_Enero_2026.xlsx`
+
+### Verificación
+- Filtro exacto: `f.artes_de_pesca = 'MOTOR'` (168 registros) — NO incluye "REPARACIÓN DE MOTOR" (592)
+- Todos los pagos actuales son de registros MOTOR (E2E testing) → same data, but filter is correct
+
+### Commits
+- Pytest 19/19 ✅ | esbuild 74.9kb ✅ | Server restarted ✅
