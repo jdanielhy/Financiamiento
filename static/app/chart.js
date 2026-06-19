@@ -1,6 +1,7 @@
 // chart.js - Chart utilities for reports
 
 import { fmt, getMesNombre } from './utils.js';
+import { apiFetch } from './api.js';
 
 let chartRecInstance = null;
 let currentReporteData = null;
@@ -74,19 +75,22 @@ export function renderReporteChart(data) {
   }
 }
 
-export function exportarReporteExcel() {
+export async function exportarReporteExcel() {
   if (!currentReporteData || !currentReporteData.data.length) return;
-
-  let csv = 'Estado,Monto Recuperado (USD),Numero de Pagos,Contratos Atendidos\n';
-  currentReporteData.data.forEach(r => {
-    csv += `"${r.estado}",${r.monto_recuperado_usd},${r.num_pagos},${r.contratos_atendidos}\n`;
-  });
-  csv += `\nTOTAL,${currentReporteData.total_usd},${currentReporteData.total_pagos},`;
-
-  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.setAttribute('href', url);
-  link.setAttribute('download', `Reporte_Recuperacion_${currentReporteData.mes}_${currentReporteData.anio}.csv`);
-  link.click();
+  const mes  = currentReporteData.mes;
+  const anio = currentReporteData.anio;
+  try {
+    const r = await apiFetch(`/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}`);
+    if (!r.ok) { alert('Error al generar reporte'); return; }
+    const blob = await r.blob();
+    const url  = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `Reporte_Recuperacion_${getMesNombre(mes)}_${anio}.xlsx`;
+    link.click();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('Error exportando reporte:', e);
+    alert('Error al generar reporte');
+  }
 }

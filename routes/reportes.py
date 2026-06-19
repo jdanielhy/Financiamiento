@@ -143,6 +143,197 @@ def reporte_mensual():
         'anio': anio
     })
 
+# ═══════════════════ REPORTE MENSUAL XLSX ═══════════════════
+
+MESES_NOMBRE = {
+    '01':'Enero','02':'Febrero','03':'Marzo','04':'Abril','05':'Mayo','06':'Junio',
+    '07':'Julio','08':'Agosto','09':'Septiembre','10':'Octubre','11':'Noviembre','12':'Diciembre'
+}
+
+@reportes_bp.route('/reporte/excel', methods=['GET'])
+@login_required
+def reporte_excel():
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side, numbers
+    from openpyxl.chart import BarChart, Reference
+    from openpyxl.utils import get_column_letter
+
+    mes  = request.args.get('mes', '')
+    anio = request.args.get('anio', '')
+    if not mes:  mes  = datetime.now().strftime('%m')
+    if not anio: anio = datetime.now().strftime('%Y')
+
+    conn = get_db()
+
+    # ── Data ──
+    rows = conn.execute("""
+        SELECT f.estado,
+               ROUND(SUM(p.monto_usd_abonado)::numeric, 2) AS monto_usd,
+               COUNT(DISTINCT p.id) AS num_pagos,
+               COUNT(DISTINCT f.id) AS contratos
+        FROM pagos_detallados p
+        JOIN cuotas c ON p.cuota_id = c.id
+        JOIN financiamientos f ON c.financiamiento_id = f.id
+        WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s
+          AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
+        GROUP BY f.estado
+        ORDER BY monto_usd DESC
+    """, (mes, anio)).fetchall()
+
+    metas_rows = conn.execute(
+        "SELECT estado, monto_meta FROM metas_recaudacion WHERE mes=%s AND anio=%s",
+        (mes, anio)
+    ).fetchall()
+    metas_dict = {r['estado']: r['monto_meta'] for r in metas_rows}
+
+    total_usd  = sum(float(r['monto_usd']) for r in rows)
+    total_pagos = sum(r['num_pagos'] for r in rows)
+    total_meta = sum(metas_dict.values())
+    pct = min(100, round((total_usd / total_meta) * 100)) if total_meta > 0 else 0
+    mes_nombre = MESES_NOMBRE.get(mes, mes)
+
+    # ── Workbook ──
+    wb = Workbook()
+    ws = wb.active
+    ws.title = 'Reporte Mensual'
+    ws.sheet_properties.tabColor = '00B4A0'
+
+    # Colors
+    NAVY   = '0A1628'
+    TEAL   = '00B4A0'
+    GOLD   = 'D4A017'
+    GREEN  = '22C55E'
+    LGREY  = 'F0F4FF'
+    WHITE  = 'FFFFFF'
+    thin = Border(
+        left=Side('thin', color='CCCCCC'), right=Side('thin', color='CCCCCC'),
+        top=Side('thin', color='CCCCCC'), bottom=Side('thin', color='CCCCCC'))
+
+    def _fill(c):  return PatternFill('solid', fgColor=c)
+    def _font(bold=False, color='000000', size=10): return Font(bold=bold, color=color, size=size)
+    def _align(h='left', v='center'): return Alignment(horizontal=h, vertical=v)
+
+    # ── Header block ──
+    ws.merge_cells('A1:F1')
+    c = ws['A1']
+    c.value = 'REPORTE DE RECUPERACIÓN MENSUAL'
+    c.font = _font(True, WHITE, 14)
+    c.fill = _fill(NAVY)
+    c.alignment = _align('center')
+    ws.row_dimensions[1].height = 36
+
+    ws.merge_cells('A2:F2')
+    c = ws['A2']
+    c.value = f'{mes_nombre} {anio}  —  FONPESCA'
+    c.font = _font(False, WHITE, 11)
+    c.fill = _fill(NAVY)
+    c.alignment = _align('center')
+
+    # ── Summary stats (row 4) ──
+    stats = [
+        ('Total Recuperado', f'${total_usd:,.2f}', TEAL),
+        ('Meta del Periodo', f'${total_meta:,.2f}', GOLD),
+        ('Cumplimiento', f'{pct}%', GREEN if pct >= 50 else 'E74C3C'),
+        ('Total Abonos', str(total_pagos), '3B82F6'),
+        ('Estados con Actividad', str(len(rows)), '8B5CF6'),
+    ]
+    col = 1
+    for label, val, color in stats:
+        ws.cell(row=4, column=col, value=label).font = _font(False, '666666', 9)
+        ws.cell(row=4, column=col).alignment = _align('center')
+        cell = ws.cell(row=5, column=col, value=val)
+        cell.font = _font(True, color, 13)
+        cell.alignment = _align('center')
+        cell.border = thin
+        ws.column_dimensions[get_column_letter(col)].width = 22
+        col += 1
+
+    # ── Data table (row 7+) ──
+    headers = ['Estado', 'Monto Recuperado (USD)', 'Meta (USD)', '% Cumplimiento', 'N° Abonos', 'Contratos']
+    hdr_fill = _fill(TEAL)
+    for ci, h in enumerate(headers, 1):
+        cell = ws.cell(row=7, column=ci, value=h)
+        cell.font = _font(True, WHITE, 10)
+        cell.fill = hdr_fill
+        cell.alignment = _align('center')
+        cell.border = thin
+    ws.row_dimensions[7].height = 28
+
+    for ri, r in enumerate(rows, 8):
+        estado = r['estado']
+        monto  = float(r['monto_usd'])
+        meta   = metas_dict.get(estado, 0)
+        pct_e  = min(100, round((monto / meta) * 100)) if meta > 0 else 0
+
+        vals = [estado, monto, meta, f'{pct_e}%', r['num_pagos'], r['contratos']]
+        for ci, v in enumerate(vals, 1):
+            cell = ws.cell(row=ri, column=ci, value=v)
+            cell.border = thin
+            cell.alignment = _align('center' if ci > 1 else 'left')
+            if ri % 2 == 0:
+                cell.fill = _fill(LGREY)
+            if ci == 2:
+                cell.number_format = '#,##0.00'
+                cell.font = _font(True, TEAL, 10)
+            elif ci == 3:
+                cell.number_format = '#,##0.00'
+
+    last_data_row = 7 + len(rows)
+
+    # ── Total row ──
+    tr = last_data_row + 1
+    ws.cell(row=tr, column=1, value='TOTAL').font = _font(True, NAVY, 11)
+    ws.cell(row=tr, column=1).border = thin
+    ws.cell(row=tr, column=1).fill = _fill('E8F5E9')
+    for ci, v in [(2, total_usd), (3, total_meta), (4, f'{pct}%'), (5, total_pagos)]:
+        cell = ws.cell(row=tr, column=ci, value=v)
+        cell.font = _font(True, NAVY, 11)
+        cell.border = thin
+        cell.fill = _fill('E8F5E9')
+        if ci <= 3:
+            cell.number_format = '#,##0.00'
+
+    # Column widths
+    ws.column_dimensions['A'].width = 22
+    ws.column_dimensions['B'].width = 24
+    ws.column_dimensions['C'].width = 18
+    ws.column_dimensions['D'].width = 18
+    ws.column_dimensions['E'].width = 14
+    ws.column_dimensions['F'].width = 14
+
+    # ── Bar Chart ──
+    if len(rows) > 0:
+        chart = BarChart()
+        chart.type = 'bar'
+        chart.style = 10
+        chart.title = f'Recuperación por Estado — {mes_nombre} {anio}'
+        chart.y_axis.title = 'Estados'
+        chart.x_axis.title = 'Monto (USD)'
+        chart.width = 22
+        chart.height = max(8, len(rows) * 1.2)
+
+        data_ref = Reference(ws, min_col=2, min_row=7, max_row=last_data_row)
+        cats_ref = Reference(ws, min_col=1, min_row=8, max_row=last_data_row)
+        chart.add_data(data_ref, titles_from_data=True)
+        chart.set_categories(cats_ref)
+        chart.shape = 4
+
+        series = chart.series[0]
+        series.graphicalProperties.solidFill = '00B4A0'
+        series.graphicalProperties.line.solidFill = '008F80'
+
+        chart_row = tr + 2
+        ws.add_chart(chart, f'A{chart_row}')
+
+    # ── Response ──
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f'Reporte_Recuperacion_{mes_nombre}_{anio}.xlsx'
+    log_action('EXPORTAR_REPORTE', f'Reporte mensual {mes_nombre} {anio}', 'admin')
+    return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     as_attachment=True, download_name=fname)
+
 @reportes_bp.route('/recuperacion/total', methods=['GET'])
 @login_required
 def total_recaudado():
