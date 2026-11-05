@@ -3,20 +3,44 @@ import psycopg2
 import psycopg2.extras
 import psycopg2.pool
 import logging
+import threading
 from contextlib import contextmanager
 from dotenv import load_dotenv
 
+logger = logging.getLogger(__name__)
 load_dotenv()
-DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://postgres:postgres@localhost:5432/fonpesca")
 
-# Connection pool (min 2, max 10 connections)
+DATABASE_URL_DEFAULT = "postgresql://postgres:postgres@localhost:5432/fonpesca"
+
+# El pool se crea de forma DIFERIDA (lazy) en el primer uso, no en el import.
+# Razones:
+#   1) Los tests unitarios no deben requerir una BD viva al importar el módulo.
+#   2) Se usan las credenciales del entorno en el momento del primer uso
+#      (run_local.py / docker-compose setean DATABASE_URL antes de create_app()).
+#   3) Un pool que conecta al importar es una causa de caída del servidor si la
+#      BD no está disponible en ese instante.
 # DictCursor: rows support BOTH r['col'] (dict) and r[0] (positional) access
-_pool = psycopg2.pool.ThreadedConnectionPool(
-    minconn=2,
-    maxconn=10,
-    dsn=DATABASE_URL,
-    cursor_factory=psycopg2.extras.DictCursor
-)
+_pool = None
+_pool_lock = threading.Lock()
+
+
+def _database_url():
+    return os.environ.get("DATABASE_URL", DATABASE_URL_DEFAULT)
+
+
+def _ensure_pool():
+    """Crea el pool si aún no existe (thread-safe)."""
+    global _pool
+    if _pool is None:
+        with _pool_lock:
+            if _pool is None:
+                _pool = psycopg2.pool.ThreadedConnectionPool(
+                    minconn=2,
+                    maxconn=10,
+                    dsn=_database_url(),
+                    cursor_factory=psycopg2.extras.DictCursor
+                )
+    return _pool
 
 class ConnWrapper:
     """Wrapper that makes a psycopg2 connection behave like the old PgCursorWrapper.
@@ -67,20 +91,23 @@ class ConnWrapper:
 
 def get_db_connection():
     """Retorna una conexión del pool."""
-    return _pool.getconn()
+    return _ensure_pool().getconn()
 
 def put_db_connection(conn):
     """Devuelve una conexión al pool."""
-    _pool.putconn(conn)
+    pool = _pool
+    if pool is not None:
+        pool.putconn(conn)
 
 @contextmanager
 def get_db_ctx():
     """Context manager para obtener y liberar conexión automáticamente."""
-    conn = _pool.getconn()
+    pool = _ensure_pool()
+    conn = pool.getconn()
     try:
         yield conn
     finally:
-        _pool.putconn(conn)
+        pool.putconn(conn)
 
 # Flask integration
 from flask import g
@@ -88,7 +115,7 @@ from flask import g
 def get_db():
     """Retorna una conexión del pool para el request actual (almacenada en g)."""
     if 'db' not in g:
-        raw = _pool.getconn()
+        raw = _ensure_pool().getconn()
         g.db = ConnWrapper(raw)
     return g.db
 
@@ -97,12 +124,17 @@ def close_db(exception=None):
     wrapper = g.pop('db', None)
     if wrapper is not None:
         wrapper.close()
-        _pool.putconn(wrapper.conn)
+        pool = _pool
+        if pool is not None:
+            pool.putconn(wrapper.conn)
 
 def init_pool():
     """Inicializa el pool (se llama al crear la app)."""
-    pass
+    _ensure_pool()
 
 def close_pool():
     """Cierra todas las conexiones del pool (shutdown)."""
-    _pool.closeall()
+    global _pool
+    if _pool is not None:
+        _pool.closeall()
+        _pool = None
