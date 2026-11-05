@@ -42,6 +42,11 @@ export function renderPag(containerId, cur, total, cb) {
 export function showPage(el) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  // Cerrar modal de reporte si estaba abierto (antes se superponía en la página)
+  const repModal = document.getElementById('modal-reporte');
+  if (repModal) repModal.classList.remove('open');
+  const rgModal = document.getElementById('modal-reporte-general');
+  if (rgModal) rgModal.classList.remove('open');
   const name = el.dataset.page;
   document.getElementById('page-' + name).classList.add('active');
   el.classList.add('active');

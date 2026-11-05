@@ -111,11 +111,12 @@ def create_solicitud():
             values[i] = 1 if values[i] else 0
 
     result = conn.execute(
-        f'INSERT INTO solicitudes ({cols}, creado_por) VALUES ({placeholders}, %s)',
+        f'INSERT INTO solicitudes ({cols}, creado_por) VALUES ({placeholders}, %s) RETURNING id',
         values + [session['user_id']]
     )
+    row = result.fetchone()
     conn.commit()
-    sid = result.lastrowid
+    sid = row['id'] if row else None
     log_action('CREAR_SOLICITUD', f'ID: {sid} - {d.get("nombre_apellido")}', 'solicitudes')
     return jsonify({'ok': True, 'id': sid})
 

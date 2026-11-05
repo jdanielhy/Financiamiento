@@ -102,7 +102,7 @@ def get_financiamiento(fid):
                         c.estado_cuota, c.observaciones, c.modificado,
                         COALESCE(SUM(p.monto_usd_abonado),0) AS total_abonado,
                         COALESCE(SUM(p.{bs_col}),0) AS total_abonado_bs,
-                        COALESCE(c.monto_cuota,0) - COALESCE(SUM(p.monto_usd_abonado),0) AS saldo_pendiente,
+                        GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(SUM(p.monto_usd_abonado),0)) AS saldo_pendiente,
                         CASE
                             WHEN COALESCE(SUM(p.monto_usd_abonado),0) = 0 THEN 'Pendiente'
                             WHEN COALESCE(SUM(p.monto_usd_abonado),0) >= COALESCE(c.monto_cuota,0) THEN 'Pagada'
@@ -271,6 +271,9 @@ def create_financiamiento():
     except Exception as e:
         conn.rollback()
         logger.error("create_financiamiento: %s", e)
+        # Detectar violación de UNIQUE en numero_contrato → 409
+        if 'unique' in str(e).lower() or 'duplicate' in str(e).lower() or 'numero_contrato' in str(e).lower():
+            return jsonify({'error': 'Ya existe un financiamiento con ese número de contrato'}), 409
         return jsonify({'error': 'Error al crear financiamiento'}), 500
 
 @financiamientos_bp.route('/<int:fid>', methods=['PUT'])
@@ -398,13 +401,22 @@ def finiquito(fid):
             return jsonify({'error': 'Financiamiento no encontrado'}), 404
 
         cuotas = conn.execute(
-            'SELECT * FROM cuotas WHERE financiamiento_id=%s ORDER BY numero_cuota', (fid,)
+            '''SELECT c.*, COALESCE((
+                 SELECT SUM(p.monto_usd_abonado) FROM pagos_detallados p WHERE p.cuota_id = c.id
+               ), 0) AS abonado_usd
+               FROM cuotas c WHERE c.financiamiento_id=%s ORDER BY c.numero_cuota''',
+            (fid,)
         ).fetchall()
 
         if not cuotas:
             return jsonify({'error': 'Sin cuotas registradas'}), 400
 
-        todas_pagadas = all(c.get('estado_cuota') == 'Pagada' for c in cuotas)
+        # Considera pagada si estado='Pagada' O el abonado cubre el monto (contratos importados con estado NULL)
+        todas_pagadas = all(
+            c.get('estado_cuota') == 'Pagada'
+            or (c.get('monto_cuota') or 0) - (c.get('abonado_usd') or 0) <= 0.01
+            for c in cuotas
+        )
         if not todas_pagadas:
             return jsonify({'error': 'No todas las cuotas están pagadas'}), 400
 

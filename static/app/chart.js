@@ -22,8 +22,8 @@ export function getReporteData() {
   return currentReporteData;
 }
 
-export function renderReporteChart(data) {
-  const ctx = document.getElementById('chartRecuperacion')?.getContext('2d');
+export function renderReporteChart(data, canvasId = 'chartRecuperacion') {
+  const ctx = document.getElementById(canvasId)?.getContext('2d');
   if (!ctx) return;
 
   if (chartRecInstance) {
@@ -80,16 +80,26 @@ export async function exportarReporteExcel() {
   const mes  = currentReporteData.mes;
   const anio = currentReporteData.anio;
   const isMotores = currentReporteData.isMotores || false;
+  const fechaDesde = currentReporteData.fecha_desde || '';
+  const fechaHasta = currentReporteData.fecha_hasta || '';
   try {
-    const r = await apiFetch(`/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`);
+    let url = `/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`;
+    if (fechaDesde && fechaHasta) {
+      url = `/fonpesca/api/reporte/excel?mes=${mes}&anio=${anio}&fecha_desde=${fechaDesde}&fecha_hasta=${fechaHasta}${isMotores ? '&motores=1' : ''}`;
+    }
+    const r = await apiFetch(url);
     if (!r.ok) { alert('Error al generar reporte'); return; }
     const blob = await r.blob();
-    const url  = URL.createObjectURL(blob);
+    const urlB  = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.href = url;
-    link.download = `Reporte_${isMotores ? 'Motores' : 'Recuperacion'}_${getMesNombre(mes)}_${anio}.xlsx`;
+    link.href = urlB;
+    if (fechaDesde && fechaHasta) {
+      link.download = `Reporte_${isMotores ? 'Motores' : 'Recuperacion'}_${fechaDesde}_a_${fechaHasta}.xlsx`;
+    } else {
+      link.download = `Reporte_${isMotores ? 'Motores' : 'Recuperacion'}_${getMesNombre(mes)}_${anio}.xlsx`;
+    }
     link.click();
-    URL.revokeObjectURL(url);
+    URL.revokeObjectURL(urlB);
   } catch (e) {
     console.error('Error exportando reporte:', e);
     alert('Error al generar reporte');

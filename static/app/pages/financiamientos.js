@@ -93,7 +93,7 @@ export async function showDetail(id) {
               <td>${escapeHTML(p.fecha_pago)}</td>
               <td class="mono" style="color:var(--gold)">${fmt(p.monto_bs_abonado)} Bs</td>
               <td class="mono">${fmt(p.tasa_bcv_dia)}</td>
-              <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado, 4)}</td>
+              <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado)}</td>
               <td>${escapeHTML(p.metodo_pago)||'—'}</td>
               <td style="font-size:11px;color:var(--accent2)">${escapeHTML(p.numero_referencia)||'—'}</td>
               <td style="font-size:11px">${escapeHTML(p.registrado_nombre)||'—'}</td>

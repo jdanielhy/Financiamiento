@@ -12,7 +12,8 @@ import {
   onMetodoPagoChange, openFinModal, toggleTipoContrato, toggleSubtipoOtro,
   agregarIntegranteFila, saveFin, calcMontos, calcCuota,
   showModalTotalRec, updateTotalRecModal,
-  exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas
+  exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas,
+  openReporteGeneral, exportarReporteGeneralExcel, exportarReporteGeneralPdf
 } from './globals.js';
 
 // Re-export for global access (inline handlers)
@@ -57,6 +58,9 @@ window.loadReporteMensual   = loadReporteMensual;
 window.toggleConfigMetas    = toggleConfigMetas;
 window.saveMetas            = saveMetas;
 window.exportarReporteExcel = exportarReporteExcel;
+window.openReporteGeneral   = openReporteGeneral;
+window.exportarReporteGeneralExcel = exportarReporteGeneralExcel;
+window.exportarReporteGeneralPdf  = exportarReporteGeneralPdf;
 
 // API fetch helper
 window.apiFetch = apiFetch;
@@ -72,12 +76,17 @@ window.benPage = 1;
 window.solPage = 1;
 window.ME = state.ME;
 
+// Page reset helpers — must update state.*Page (loaders read state, not window)
+window.setFinPage = (p = 1) => { state.finPage = p; };
+window.setBenPage = (p = 1) => { state.benPage = p; };
+window.setSolPage = (p = 1) => { state.solPage = p; };
+
 // Debounced search handlers
-const searchFin = debounce(() => { window.finPage = 1; loadFin(); }, 400);
-const searchBen = debounce(() => { window.benPage = 1; loadBen(); }, 400);
+const searchFin = debounce(() => { state.finPage = 1; loadFin(); }, 400);
+const searchBen = debounce(() => { state.benPage = 1; loadBen(); }, 400);
 const searchRec = debounce(() => { loadRec(); }, 400);
 const searchMot = debounce(() => { loadMot(); }, 400);
-const searchSol = debounce(() => { window.solPage = 1; loadSolicitudes(); }, 400);
+const searchSol = debounce(() => { state.solPage = 1; loadSolicitudes(); }, 400);
 
 window.searchFin = searchFin;
 window.searchBen = searchBen;

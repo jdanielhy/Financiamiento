@@ -28,8 +28,11 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
     }
 
     // Totals
+    // IMPORTANTE: totalRestante suma solo saldos POSITIVOS por cuota. Un sobrepago
+    // (saldo negativo) no debe compensar la deuda de otras cuotas; de lo contrario
+    // se muestra $0,00 cuando aún hay cuotas pendientes.
     const totalAbonado = d.cuotas.reduce((s, c) => s + (c.total_abonado || 0), 0);
-    const totalRestante = d.cuotas.reduce((s, c) => s + (c.saldo_pendiente || 0), 0);
+    const totalRestante = d.cuotas.reduce((s, c) => s + Math.max(0, (c.saldo_pendiente || 0)), 0);
     const todasPagadas = d.cuotas.length > 0 && d.cuotas.every(c => c.estado_cuota === 'Pagada');
 
     const cuotasHtml = d.cuotas.map(c => {
@@ -51,7 +54,7 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
         <div class="cuota-stats">
           <div class="cuota-stat"><div class="lbl">Monto</div><div class="val">$${fmt(c.monto_cuota)}</div></div>
           <div class="cuota-stat"><div class="lbl">Abonado</div><div class="val" style="color:var(--green)">$${fmt(c.total_abonado)}</div></div>
-          <div class="cuota-stat"><div class="lbl">Saldo</div><div class="val" style="color:${c.saldo_pendiente>0?'var(--red)':'var(--green)'}">$${fmt(c.saldo_pendiente)}</div></div>
+          <div class="cuota-stat"><div class="lbl">Saldo</div><div class="val" style="color:${Math.max(0,c.saldo_pendiente||0)>0?'var(--red)':'var(--green)'}">$${fmt(Math.max(0, c.saldo_pendiente||0))}</div></div>
         </div>
         <div style="background:rgba(255,255,255,.06);border-radius:4px;height:6px;margin-bottom:8px">
           <div style="background:${pct>=100?'var(--green)':'var(--accent)'};height:6px;border-radius:4px;width:${pct}%;transition:width .5s"></div>
@@ -64,7 +67,7 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
                 <td>${escapeHTML(p.fecha_pago)}</td>
                 <td class="mono" style="color:var(--gold)">${fmt(p.monto_bs_abonado)} Bs</td>
                 <td class="mono">${fmt(p.tasa_bcv_dia)}</td>
-                <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado, 4)}</td>
+                <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado)}</td>
                 <td>${escapeHTML(p.metodo_pago)||'—'}</td>
                 <td style="font-size:11px;color:var(--accent2)">${escapeHTML(p.numero_referencia)||'—'}</td>
                 <td>${state.ME.permisos?.includes('abonos_write')
@@ -469,43 +472,78 @@ export function exportarFinanciamientos() {
 
 // ═══════════════════ REPORTE MENSUAL ═══════════════════
 
-export async function loadReporteMensual() {
-  const mes  = document.getElementById('rec-mes')?.value || document.getElementById('mot-mes')?.value || String(new Date().getMonth() + 1).padStart(2, '0');
-  const anio = document.getElementById('rec-anio')?.value || document.getElementById('mot-anio')?.value || String(new Date().getFullYear());
-  const isMotores = !!document.getElementById('page-motores')?.classList.contains('active');
-  const mod  = document.getElementById('rec-reporte-modulo');
+export async function loadReporteMensual(modo) {
+  console.log('[REPORTE] === loadReporteMensual INICIADA ===', modo || 'auto');
+  // modo: 'rec' (recuperación) | 'mot' (motores). Si no se pasa, se detecta por página activa.
+  const isMotores = modo === 'mot' || (modo !== 'rec' && !!document.getElementById('page-motores')?.classList.contains('active'));
+  const p = isMotores ? 'mot' : 'rec';
+  const mes  = document.getElementById(`${p}-mes`)?.value || String(new Date().getMonth() + 1).padStart(2, '0');
+  const anio = document.getElementById(`${p}-anio`)?.value || String(new Date().getFullYear());
+  const fechaDesde = document.getElementById(`${p}-fecha-desde`)?.value || '';
+  const fechaHasta = document.getElementById(`${p}-fecha-hasta`)?.value || '';
+  const mod  = document.getElementById(`${p}-reporte-modulo`);
+  console.log('[REPORTE] mes:', mes, 'anio:', anio, 'isMotores:', isMotores, 'mod:', !!mod);
   try {
-    const r = await apiFetch(`/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`);
+    let url = `/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}${isMotores ? '&motores=1' : ''}`;
+    if (fechaDesde && fechaHasta) {
+      url = `/fonpesca/api/reporte/mensual?mes=${mes}&anio=${anio}&fecha_desde=${fechaDesde}&fecha_hasta=${fechaHasta}${isMotores ? '&motores=1' : ''}`;
+    }
+    console.log('[REPORTE] URL:', url);
+    const r = await apiFetch(url);
+    console.log('[REPORTE] Response status:', r.status);
     const d = await r.json();
-    // Show the section
+    console.log('[REPORTE] Data:', d);
+    // Store date range for Excel export
+    d.mes = mes;
+    d.anio = anio;
+    d.fecha_desde = fechaDesde || null;
+    d.fecha_hasta = fechaHasta || null;
+    d.isMotores = isMotores;
+    // Show the section INSIDE the modal (emergente), ocultando el otro módulo
+    const otroId = p === 'rec' ? 'mot' : 'rec';
+    const otroMod = document.getElementById(`${otroId}-reporte-modulo`);
+    if (otroMod) otroMod.style.display = 'none';
     if (mod) mod.style.display = 'block';
+    const tituloModal = document.getElementById('reporte-modal-titulo');
+    if (tituloModal) tituloModal.textContent = isMotores ? 'Reporte de Recuperación — Motores' : 'Reporte de Recuperación';
+    // Abrir el modal ANTES de renderizar el chart para que el canvas tenga dimensiones
+    openModal('modal-reporte');
     // Fill header name
-    const elMes = document.getElementById('rep-mes-nombre');
-    if (elMes) elMes.textContent = `${getMesNombre(mes)} ${anio}`;
+    const elMes = document.getElementById(`${p}-rep-mes-nombre`);
+    if (elMes) {
+      if (fechaDesde && fechaHasta) {
+        elMes.textContent = `${fechaDesde} — ${fechaHasta}`;
+      } else {
+        elMes.textContent = `${getMesNombre(mes)} ${anio}`;
+      }
+    }
     // Fill stats
     const totalUsd   = d.total_usd   || 0;
     const totalPagos = d.total_pagos || 0;
     const totalMeta  = d.total_meta  || 0;
     const porcentaje = totalMeta > 0 ? Math.min(100, Math.round((totalUsd / totalMeta) * 100)) : 0;
-    const elMeta = document.getElementById('rep-meta-global');
+    const elMeta = document.getElementById(`${p}-rep-meta-global`);
     if (elMeta) elMeta.textContent = `$${fmt(totalMeta)}`;
-    const elRecuperado = document.getElementById('rep-total-usd');
+    const elRecuperado = document.getElementById(`${p}-rep-total-usd`);
     if (elRecuperado) elRecuperado.textContent = `$${fmt(totalUsd)}`;
-    const elPct = document.getElementById('rep-porcentaje-global');
+    const elPct = document.getElementById(`${p}-rep-porcentaje-global`);
     if (elPct) elPct.textContent = `${porcentaje}%`;
-    const elBar = document.getElementById('rep-bar-global');
+    const elBar = document.getElementById(`${p}-rep-bar-global`);
     if (elBar) elBar.style.width = `${porcentaje}%`;
-    const elPagos = document.getElementById('rep-total-pagos');
+    const elPagos = document.getElementById(`${p}-rep-total-pagos`);
     if (elPagos) elPagos.textContent = totalPagos;
-    const elEstados = document.getElementById('rep-total-estados');
+    const elEstados = document.getElementById(`${p}-rep-total-estados`);
     if (elEstados) elEstados.textContent = d.data ? d.data.filter(r => r.monto_recuperado_usd > 0).length : 0;
     // Render chart
     if (d.data && d.data.length) {
-      d.isMotores = isMotores;
-      renderReporteChart(d.data);
-      setReporteData(d);
+      renderReporteChart(d.data, `${p}-chartRecuperacion`);
     }
+    // SIEMPRE actualizar currentReporteData, incluso si está vacío:
+    // evita que el botón "Exportar Resumen" use datos obsoletos de otro reporte.
+    setReporteData(d);
+    console.log('[REPORTE] === COMPLETADA OK ===');
   } catch (e) {
+    console.error('[REPORTE] ERROR:', e);
     showToast('Error cargando reporte mensual', 'error');
   }
 }
@@ -586,5 +624,325 @@ export async function saveMetas() {
     }
   } catch (e) {
     showToast('Error de red', 'error');
+  }
+}
+
+// ═══════════════════ REPORTE GENERAL (Dashboard) ═══════════════════
+
+let _rgCharts = {};
+
+function _rgDestroyCharts() {
+  for (const k in _rgCharts) {
+    try { _rgCharts[k]?.destroy?.(); } catch (_) {}
+  }
+  _rgCharts = {};
+}
+
+function _rgMakeChart(canvasId, config) {
+  const ctx = document.getElementById(canvasId)?.getContext('2d');
+  if (!ctx || typeof Chart === 'undefined') return;
+  if (_rgCharts[canvasId]) { try { _rgCharts[canvasId].destroy(); } catch (_) {} }
+  // Sin animación: el reporte son datos estáticos y así el dibujo es inmediato, sin depender
+  // de requestAnimationFrame (que se congela si la ventana del navegador no está visible).
+  if (config.options) config.options.animation = false;
+  else config.options = { animation: false };
+  _rgCharts[canvasId] = new Chart(ctx, config);
+}
+
+export async function openReporteGeneral() {
+  openModal('modal-reporte-general');
+  _rgDestroyCharts();
+  // Placeholder mientras carga
+  document.getElementById('rg-contratos').textContent = '…';
+  document.getElementById('rg-beneficiarios').textContent = '…';
+  document.getElementById('rg-hombres').textContent = '…';
+  document.getElementById('rg-mujeres').textContent = '…';
+  document.getElementById('rg-monto').textContent = '…';
+  document.getElementById('rg-porcobrar').textContent = '…';
+  document.getElementById('rg-cuotaspend').textContent = '…';
+  document.getElementById('rg-reemb').textContent = '…';
+  document.getElementById('rg-tbody-estados').innerHTML = '<tr><td colspan="11" class="loading">Cargando...</td></tr>';
+  document.getElementById('rg-tbody-tipos').innerHTML = '<tr><td colspan="6" class="loading">Cargando...</td></tr>';
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/general');
+    const d = await r.json();
+    const t = d.totales || {};
+
+    document.getElementById('rg-contratos').textContent = (t.total_contratos ?? 0).toLocaleString();
+    document.getElementById('rg-beneficiarios').textContent = (t.beneficiarios ?? 0).toLocaleString();
+    document.getElementById('rg-hombres').textContent = (t.hombres ?? 0).toLocaleString();
+    document.getElementById('rg-mujeres').textContent = (t.mujeres ?? 0).toLocaleString();
+    document.getElementById('rg-monto').textContent = '$' + fmt(t.monto_total);
+    document.getElementById('rg-porcobrar').textContent = '$' + fmt(t.por_cobrar);
+    document.getElementById('rg-cuotaspend').textContent = (t.cuotas_pendientes ?? 0).toLocaleString();
+    document.getElementById('rg-reemb').textContent = (t.reembolsables ?? 0).toLocaleString();
+
+    const estados = d.estados || [];
+    const tipos = d.tipos || [];
+
+    // Tabla detalle por estado
+    document.getElementById('rg-tbody-estados').innerHTML = estados.map(e => `
+      <tr>
+        <td><strong>${escapeHTML(e.estado)}</strong></td>
+        <td class="mono">${(e.total_contratos||0).toLocaleString()}</td>
+        <td class="mono">${(e.beneficiarios||0).toLocaleString()}</td>
+        <td class="mono">${(e.hombres||0).toLocaleString()}</td>
+        <td class="mono">${(e.mujeres||0).toLocaleString()}</td>
+        <td class="mono highlight">$${fmt(e.monto_total)}</td>
+        <td class="mono" style="color:${e.por_cobrar>0?'var(--red)':'var(--green)'}">$${fmt(e.por_cobrar)}</td>
+        <td class="mono">${e.cuotas_pendientes||0}</td>
+        <td class="mono">${e.reembolsables||0}</td>
+        <td class="mono">${e.no_reembolsables||0}</td>
+        <td class="mono">${e.donaciones||0}</td>
+      </tr>`).join('');
+
+    // Tabla detalle por sub tipo de financiamiento
+    document.getElementById('rg-tbody-tipos').innerHTML = tipos.map(tp => `
+      <tr>
+        <td><strong>${escapeHTML(tp.subtipo)}</strong></td>
+        <td class="mono">${(tp.total_contratos||0).toLocaleString()}</td>
+        <td class="mono">${(tp.beneficiarios||0).toLocaleString()}</td>
+        <td class="mono highlight">$${fmt(tp.monto_total)}</td>
+        <td class="mono" style="color:${tp.por_cobrar>0?'var(--red)':'var(--green)'}">$${fmt(tp.por_cobrar)}</td>
+        <td class="mono">${tp.cuotas_pendientes||0}</td>
+      </tr>`).join('');
+
+    // Gráficas (Chart.js) — abrir modal ANTES de renderizar para que los canvas tengan tamaño
+    const act = estados.filter(e => (e.total_contratos||0) > 0);
+    _rgMakeChart('rg-chart-estados', {
+      type: 'bar',
+      data: {
+        labels: act.map(e => e.estado),
+        datasets: [{ label: 'Monto (USD)', data: act.map(e => e.monto_total),
+          backgroundColor: 'rgba(54,162,235,.7)', borderColor: 'rgba(54,162,235,1)', borderWidth: 1 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true } } }
+    });
+    _rgMakeChart('rg-chart-sexo', {
+      type: 'doughnut',
+      data: {
+        labels: ['Hombres', 'Mujeres'],
+        datasets: [{ data: [t.hombres||0, t.mujeres||0],
+          backgroundColor: ['rgba(54,162,235,.8)', 'rgba(255,99,132,.8)'] }]
+      },
+      options: { responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { position: 'bottom' } } }
+    });
+    _rgMakeChart('rg-chart-tipos', {
+      type: 'bar',
+      data: {
+        labels: tipos.map(tp => tp.subtipo),
+        datasets: [{ label: 'Monto (USD)', data: tipos.map(tp => tp.monto_total),
+          backgroundColor: 'rgba(255,184,0,.7)', borderColor: 'rgba(255,184,0,1)', borderWidth: 1 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y',
+        plugins: { legend: { display: false } },
+        scales: { x: { beginAtZero: true } } }
+    });
+  } catch (e) {
+    console.error('[REPORTE GENERAL] Error:', e);
+    document.getElementById('rg-tbody-estados').innerHTML = '<tr><td colspan="11" style="color:var(--red);text-align:center">Error al cargar</td></tr>';
+  }
+}
+
+export async function exportarReporteGeneralExcel() {
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/general/excel');
+    if (!r.ok) { showToast('Error al exportar', 'error'); return; }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Reporte_General.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('[REPORTE GENERAL] Error exportando:', e);
+    showToast('Error de red al exportar', 'error');
+  }
+}
+
+export async function exportarReporteGeneralPdf() {
+  try {
+    if (typeof html2canvas === 'undefined' || typeof window.jspdf === 'undefined') {
+      showToast('Librerías PDF no cargadas. Recargue la página.', 'error');
+      return;
+    }
+    const overlay = document.getElementById('modal-reporte-general');
+    const target = overlay ? overlay.querySelector('.modal') : null;
+    if (!target) { showToast('No se encontró el reporte', 'error'); return; }
+
+    showToast('Generando PDF…', 'info');
+
+    // Quitar restricciones de scroll para capturar TODO el contenido (incluye gráficas)
+    const prevOverflow = document.body.style.overflow;
+    const prevMaxH = target.style.maxHeight;
+    const prevOverflowY = target.style.overflowY;
+    // Ocultar los botones de exportar para que NO aparezcan en el PDF
+    const acciones = document.getElementById('rg-acciones');
+    const prevAccionesDisplay = acciones ? acciones.style.display : '';
+    // Ocultar también la "×" de cierre (no es parte del informe)
+    const closeBtn = overlay.querySelector('.modal-close');
+    const prevCloseDisplay = closeBtn ? closeBtn.style.display : '';
+    document.body.style.overflow = 'hidden';
+    target.style.maxHeight = 'none';
+    target.style.overflowY = 'visible';
+    if (acciones) acciones.style.display = 'none';
+    if (closeBtn) closeBtn.style.display = 'none';
+
+    try {
+      // Límites de filas (en px CSS) para cortar el PDF entre filas, no a mitad
+      let rowBounds = [];
+      const cssW = target.scrollWidth;
+      // Capturar cada gráfica a PNG: se dibuja sin animación (depende solo del canvas, no de
+      // requestAnimationFrame) y se guarda la imagen. Luego, en onclone, se sustituye el <canvas>
+      // por un <img> con esa imagen, para que html2canvas la incluya aunque el canvas quede en
+      // blanco por la expansión del modal durante la captura.
+      const chartImgs = {};
+      Object.values(_rgCharts || {}).forEach(chart => {
+        try {
+          chart.options.animation = false;
+          chart.render();
+          chartImgs[chart.canvas.id] = chart.toBase64Image('image/png', 2);
+        } catch (_) { /* ignorar gráfica con fallo */ }
+      });
+      const canvas = await html2canvas(target, {
+        scale: 2,
+        useCORS: true,
+        backgroundColor: '#ffffff',
+        scrollX: 0,
+        scrollY: 0,
+        windowWidth: target.scrollWidth,
+        onclone: (doc) => {
+          // Paleta clara para que el PDF sea legible en papel (fondo blanco, texto oscuro)
+          const style = doc.createElement('style');
+          style.textContent = `
+            :root, .modal {
+              --navy:#ffffff; --navy2:#ffffff; --card:#f4f6fb; --card2:#eef1f6;
+              --border:#d4dae4; --text:#111827; --text2:#4b5563;
+              --blue:#1d4ed8; --gold:#b45309; --red:#b91c1c; --green:#15803d; --accent:#0e7490;
+            }
+            .modal{background:#ffffff!important}
+            .modal-header{background:#ffffff!important}
+            .modal-header h3{color:#111827!important}
+            .modal-close{color:#4b5563!important}
+            .modal-body{color:#111827}
+            .chart-container{background:#ffffff!important;border:1px solid #d4dae4!important}
+            .table-card{background:#ffffff!important;border:1px solid #d4dae4!important}
+            .table-card table{color:#111827!important}
+            .table-card th{background:#eef1f6!important;color:#111827!important}
+            .table-card td{color:#111827!important;border-color:#d4dae4!important}
+            .mono{color:#111827!important}
+            .highlight{color:#b45309!important}
+            .stat-card{background:#f4f6fb!important;border:1px solid #d4dae4!important}
+            .stat-label{color:#4b5563!important}
+            .stat-sub{color:#6b7280!important}
+            .stat-value{color:#111827!important}
+            .stat-card.gold .stat-value{color:#b45309!important}
+            .stat-card.red .stat-value{color:#b91c1c!important}
+            .stat-card.blue .stat-value{color:#1d4ed8!important}
+            h4{color:#111827!important}
+          `;
+          doc.head.appendChild(style);
+
+          const ov = doc.getElementById('modal-reporte-general');
+          if (ov) {
+            ov.style.position = 'static';
+            ov.style.display = 'block';
+            ov.style.background = 'transparent';
+            ov.style.backdropFilter = 'none';
+            ov.style.alignItems = 'initial';
+            ov.style.justifyContent = 'initial';
+          }
+          const md = ov ? ov.querySelector('.modal') : null;
+          if (md) { md.style.maxHeight = 'none'; md.style.overflowY = 'visible'; md.style.margin = '0'; }
+          // Medir límites de filas de las dos tablas (relativos al .modal) para no cortar filas
+          if (md) {
+            const mTop = md.getBoundingClientRect().top;
+            md.querySelectorAll('#rg-tbody-estados tr, #rg-tbody-tipos tr').forEach(tr => {
+              const r = tr.getBoundingClientRect();
+              rowBounds.push({ top: r.top - mTop, bottom: r.bottom - mTop });
+            });
+          }
+          // Sustituir los <canvas> de las gráficas por <img> con la imagen ya capturada,
+          // para que el PDF las incluya aunque el canvas esté en blanco en la captura.
+          Object.keys(chartImgs).forEach(id => {
+            const cv = doc.getElementById(id);
+            if (!cv || !cv.parentNode) return;
+            const img = doc.createElement('img');
+            img.src = chartImgs[id];
+            img.style.cssText = 'width:100%;height:100%;display:block;object-fit:contain;';
+            cv.parentNode.replaceChild(img, cv);
+          });
+        }
+      });
+
+      const { jsPDF } = window.jspdf;
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const marginMm = 8;                       // margen vertical para que nada toque el borde
+      const scaleMm = pageW / canvas.width;     // mm por px de canvas
+      const pxPerCss = canvas.width / cssW;     // px de canvas por px CSS
+      const usablePx = (pageH - 2 * marginMm) / scaleMm; // alto útil por página (px canvas)
+      const totalPx = canvas.height;
+
+      // Candidatos de corte: 0, total, y cada límite de fila (convertido a px de canvas)
+      const candidates = [0, totalPx];
+      rowBounds.forEach(b => { candidates.push(b.top * pxPerCss, b.bottom * pxPerCss); });
+      candidates.sort((a, b) => a - b);
+      const cut = [];
+      for (const c of candidates) {
+        const v = Math.max(0, Math.min(totalPx, c));
+        if (!cut.length || v - cut[cut.length - 1] > 0.5) cut.push(v);
+      }
+
+      // Dividir en segmentos [inicio, fin] alineados a límites de fila (sin cortar filas)
+      const segments = [];
+      let prev = 0;
+      while (prev < totalPx - 0.5) {
+        const targetEnd = Math.min(totalPx, prev + usablePx);
+        let best = null;
+        for (const c of cut) {
+          if (c <= prev + 0.5) continue;          // debe avanzar
+          if (c <= targetEnd + 0.5) best = c;     // último límite que cabe
+          else break;
+        }
+        if (best === null) best = Math.min(totalPx, prev + usablePx); // bloque más alto que la página
+        if (best <= prev + 0.5) best = Math.min(totalPx, prev + usablePx);
+        segments.push([prev, best]);
+        prev = best;
+      }
+
+      // Dibujar cada segmento en su propia página (imagen recortada, sin solape)
+      segments.forEach(([s, e], i) => {
+        const h = e - s;
+        const segCanvas = document.createElement('canvas');
+        segCanvas.width = canvas.width;
+        segCanvas.height = Math.max(1, Math.round(h));
+        const ctx = segCanvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, segCanvas.width, segCanvas.height);
+        ctx.drawImage(canvas, 0, s, canvas.width, h, 0, 0, canvas.width, h);
+        const imgData = segCanvas.toDataURL('image/jpeg', 0.92);
+        if (i > 0) pdf.addPage();
+        pdf.addImage(imgData, 'JPEG', 0, marginMm, pageW, h * scaleMm);
+      });
+      pdf.save('Reporte_General.pdf');
+      showToast('PDF generado correctamente');
+    } finally {
+      target.style.maxHeight = prevMaxH;
+      target.style.overflowY = prevOverflowY;
+      document.body.style.overflow = prevOverflow;
+      if (acciones) acciones.style.display = prevAccionesDisplay;
+      if (closeBtn) closeBtn.style.display = prevCloseDisplay;
+    }
+  } catch (e) {
+    console.error('[REPORTE GENERAL] Error generando PDF:', e);
+    showToast('Error generando PDF', 'error');
   }
 }

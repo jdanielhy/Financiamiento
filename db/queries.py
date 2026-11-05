@@ -4,19 +4,23 @@
 def calculate_deuda_total(cuotas):
     """
     Calcula deuda_total por financiamiento a partir de lista de cuotas.
-    deuda_total = sum(monto_cuota) - sum(total_abonado) por financiamiento_id.
+    deuda_total = suma de max(0, monto_cuota - total_abonado) por financiamiento_id.
+
+    IMPORTANTE: se suman los saldos positivos por cuota. Un sobrepago en una cuota
+    (saldo negativo) NO debe compensar la deuda de otras cuotas; de lo contrario
+    el Total Restante se muestra en $0,00 cuando aún hay cuotas pendientes.
     """
     from collections import defaultdict
-    fin_totals = defaultdict(lambda: {'monto_cuota': 0.0, 'total_abonado': 0.0})
+    deuda = defaultdict(float)
     for c in cuotas:
         fid = c.get('financiamiento_id')
         if fid is not None:
-            fin_totals[fid]['monto_cuota'] += float(c.get('monto_cuota', 0) or 0)
-            fin_totals[fid]['total_abonado'] += float(c.get('total_abonado', 0) or 0)
-    return {fid: round(t['monto_cuota'] - t['total_abonado'], 2) for fid, t in fin_totals.items()}
+            saldo_cuota = float(c.get('monto_cuota', 0) or 0) - float(c.get('total_abonado', 0) or 0)
+            deuda[fid] += max(0.0, saldo_cuota)
+    return {fid: round(d, 2) for fid, d in deuda.items()}
 
 
-def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None, motores=False, estado_cuota=None):
+def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None, motores=False, estado_cuota=None, fecha_desde=None, fecha_hasta=None):
     """Construye la subconsulta de recuperación (cuotas + financiamientos + pagos)."""
     bs_col = 'monto_bs_abonado'
     filters, params = [], []
@@ -35,12 +39,16 @@ def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None,
             "OR c.numero_contrato LIKE %s)"
         )
         params += [f'%{q}%', f'%{q}%', f'%{q}%']
-    if mes_pago:
+    if fecha_desde and fecha_hasta:
+        filters.append("c.id IN (SELECT cuota_id FROM pagos_detallados WHERE fecha_pago >= %s AND fecha_pago < (%s::date + 1)::text)")
+        params += [fecha_desde, fecha_hasta]
+    elif mes_pago:
         filters.append("c.id IN (SELECT cuota_id FROM pagos_detallados WHERE to_char(fecha_pago::timestamp, 'MM') = %s)")
         params.append(mes_pago)
     if anio_pago:
-        filters.append("COALESCE(NULLIF(f.anio, ''), to_char(NULLIF(f.fecha_contrato, '')::timestamp, 'YYYY'), to_char(f.creado::timestamp, 'YYYY')) = %s")
-        params.append(anio_pago)
+        if not (fecha_desde and fecha_hasta):
+            filters.append("COALESCE(NULLIF(f.anio, ''), to_char(NULLIF(f.fecha_contrato, '')::timestamp, 'YYYY'), to_char(f.creado::timestamp, 'YYYY')) = %s")
+            params.append(anio_pago)
     if motores:
         filters.append("f.artes_de_pesca = 'MOTOR'")
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
@@ -52,7 +60,7 @@ def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None,
                f.estado, f.municipio, f.conppa, f.modalidad, f.id AS financiamiento_id,
                COALESCE(SUM(p.monto_usd_abonado),0) AS total_abonado,
                COALESCE(SUM(p.{bs_col}),0) AS total_abonado_bs,
-               COALESCE(c.monto_cuota,0) - COALESCE(SUM(p.monto_usd_abonado),0) AS saldo,
+               GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(SUM(p.monto_usd_abonado),0)) AS saldo,
                STRING_AGG(p.fecha_pago::text, ' | ' ORDER BY p.fecha_pago) AS fechas_pagos,
                STRING_AGG(p.monto_usd_abonado::text, ' | ' ORDER BY p.fecha_pago) AS montos_pagos,
                STRING_AGG(p.numero_referencia, ' | ' ORDER BY p.fecha_pago) AS referencias,

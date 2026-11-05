@@ -19,6 +19,8 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
+from db.normalize import normalize_contract
+
 # ── Utilidades ──────────────────────────────────────────────────────
 
 def _s(v):
@@ -164,13 +166,6 @@ def import_csvs(data_dir=None):
         'errores': [],
     }
 
-    c.execute("SELECT COUNT(*) FROM financiamientos")
-    existing = c.fetchone()[0]
-    if existing > 0:
-        logger.info("Ya existen %d financiamientos. Saltando.", existing)
-        conn.close()
-        return stats
-
     csv1 = os.path.join(data_dir, 'DATA FINANCIAMIENTO 2022-2025.xlsx - DATA.csv')
     csv2 = os.path.join(data_dir, 'FINANCIAMIENTO 2026.xlsx - DATA.csv')
 
@@ -291,6 +286,8 @@ def _import_file(cursor, filepath, col_map, skip, stats):
             if not num_cont:
                 continue
 
+            num_cont_norm = normalize_contract(num_cont)
+
             tipo_fin = _s(_gv(row, col_map['tipo_fin']))
             sub_tipo = _s(_gv(row, col_map['sub_tipo_fin']))
             clasif = _s(_gv(row, col_map['clasificacion']))
@@ -327,7 +324,7 @@ def _import_file(cursor, filepath, col_map, skip, stats):
                        ON CONFLICT (numero_contrato) DO NOTHING
                        RETURNING id''',
                     (
-                        anio, fecha, tipo_cont, num_cont,
+                        anio, fecha, tipo_cont, num_cont_norm,
                         estado, municipio, parroquia, conppa, comunidad,
                         ben_id, nombre, cedula,
                         origen, modalidad, tipo_fin, sub_tipo,
@@ -342,7 +339,7 @@ def _import_file(cursor, filepath, col_map, skip, stats):
                 if fin_id is None:
                     cursor.execute(
                         "SELECT id FROM financiamientos WHERE numero_contrato=%s",
-                        (num_cont,)
+                        (num_cont_norm,)
                     )
                     r = cursor.fetchone()
                     fin_id = r['id'] if r else None
@@ -367,14 +364,14 @@ def _import_file(cursor, filepath, col_map, skip, stats):
                                    (financiamiento_id, numero_contrato, numero_cuota,
                                     fecha_cuota, monto_cuota, por_cobrar)
                                    VALUES (%s,%s,%s,%s,%s,%s)''',
-                                (fin_id, num_cont, i, fc, mc, pc)
+                                (fin_id, num_cont_norm, i, fc, mc, pc)
                             )
                             stats['cuotas_creadas'] += 1
                 elif fin_id:
                     stats['cuotas_vacias'] += 1
 
             except Exception as e:
-                stats['errores'].append(f"Fin [{num_cont}]: {e}")
+                stats['errores'].append(f"Fin [{num_cont_norm}]: {e}")
                 conn_rollback_safe(cursor)
 
         except Exception as e:

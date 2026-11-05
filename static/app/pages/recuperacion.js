@@ -76,7 +76,7 @@ export async function loadRec() {
       <td class="mono">$${fmt(c.monto_cuota)}</td>
       <td class="mono" style="color:var(--gold)">${fmt(c.total_abonado_bs)} Bs</td>
       <td class="mono" style="color:var(--green)">$${fmt(c.total_abonado)}</td>
-      <td class="mono" style="color:${pagada?'var(--green)':'var(--red)'};font-weight:700">$${fmt(c.saldo)}</td>
+      <td class="mono" style="color:${pagada?'var(--green)':'var(--red)'};font-weight:700">$${fmt(Math.max(0, c.saldo||0))}</td>
       <td class="mono" style="color:${c.deuda_total > 0 ? 'var(--red)' : 'var(--green)'};font-weight:700">$${fmt(c.deuda_total)}</td>
       <td>${badgeCuota(c.estado_cuota)}</td>
       <td>${state.ME.permisos?.includes('abonos_write') && !pagada

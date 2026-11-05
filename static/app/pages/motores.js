@@ -87,4 +87,14 @@ export async function loadMot() {
   }
 }
 
+export function exportarMotores() {
+  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago} = getMotParams();
+  window.location.href =
+    `/fonpesca/api/exportar/recuperacion?q=${encodeURIComponent(q)}&estado=${encodeURIComponent(estado)}` +
+    `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
+    `&estado_cuota=${encodeURIComponent(estadoCuota)}` +
+    `&mes_pago=${mesPago}&anio_pago=${anioPago}&motores=true`;
+}
+
 window.loadMot = loadMot;
+window.exportarMotores = exportarMotores;

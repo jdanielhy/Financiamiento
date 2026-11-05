@@ -1,17 +1,22 @@
 import io
-import logging
 from datetime import datetime
 import pandas as pd
 from flask import Blueprint, request, jsonify, send_file, current_app
-from docx import Document
 from db.connection import get_db
 from utils.security import login_required, require_perm, log_action
 from utils.excel_utils import style_ws
 from db.queries import build_rec_query
-
-logger = logging.getLogger(__name__)
+from services.finiquito_service import generar_finiquito_docx
 
 reportes_bp = Blueprint('reportes', __name__)
+
+
+def _df_from_query(conn, sql, params=None):
+    """Ejecuta SQL vía ConnWrapper (evita pd.read_sql que depende de SQLAlchemy,
+    el cual está roto en Python 3.14) y devuelve un DataFrame."""
+    rows = conn.execute(sql, params).fetchall()
+    return pd.DataFrame([dict(r) for r in rows])
+
  
 @reportes_bp.route('/recuperacion/detalle-contrato/<int:cuota_id>', methods=['GET'])
 @login_required
@@ -93,17 +98,246 @@ def resumen():
         result.append(d)
     return jsonify({'estados': result, 'totales': dict(totales)})
 
+
+ESTADOS_VE = [
+    'AMAZONAS','ANZOÁTEGUI','APURE','ARAGUA','BARINAS','BOLÍVAR',
+    'CARABOBO','COJEDES','DELTA AMACURO','DISTRITO CAPITAL','FALCÓN',
+    'GUÁRICO','LA GUAIRA','LARA','MÉRIDA','MIRANDA','MONAGAS',
+    'NUEVA ESPARTA','PORTUGUESA','SUCRE','TÁCHIRA','YARACUY','ZULIA',
+]
+
+
+def _norm_estado(s):
+    """Normaliza un estado: quita acentos, espacios y pone mayúsculas."""
+    import unicodedata
+    if not s:
+        return ''
+    s = unicodedata.normalize('NFKD', str(s)).encode('ascii', 'ignore').decode()
+    return ' '.join(s.upper().split())
+
+
+# Mapa: estado normalizado (sin acentos) -> nombre canónico con acentos
+_ESTADO_CANON = {_norm_estado(e): e for e in ESTADOS_VE}
+
+
+def _resumen_general_data(conn):
+    """Reporte General completo: totales, por estado y por tipo de financiamiento."""
+    # ── Por estado (con sexo desde beneficiarios); normaliza acentos ──
+    estados_raw = conn.execute("""
+        SELECT f.estado,
+               COUNT(*) AS total_contratos,
+               COUNT(DISTINCT f.cedula_beneficiario) AS beneficiarios,
+               COUNT(DISTINCT f.cedula_beneficiario) FILTER (WHERE UPPER(COALESCE(b.sexo,'')) IN ('M','MASCULINO')) AS hombres,
+               COUNT(DISTINCT f.cedula_beneficiario) FILTER (WHERE UPPER(COALESCE(b.sexo,'')) IN ('F','FEMENINO')) AS mujeres,
+               SUM(CASE WHEN f.modalidad='REEMBOLSABLE'    THEN 1 ELSE 0 END) AS reembolsables,
+               SUM(CASE WHEN f.modalidad='NO REEMBOLSABLE' THEN 1 ELSE 0 END) AS no_reembolsables,
+               SUM(CASE WHEN f.modalidad='DONACIÓN'        THEN 1 ELSE 0 END) AS donaciones,
+               ROUND(SUM(COALESCE(f.monto_total_usd,0))::numeric,2) AS monto_total
+        FROM financiamientos f
+        LEFT JOIN beneficiarios b ON b.cedula = f.cedula_beneficiario
+        WHERE f.estado IS NOT NULL AND TRIM(f.estado) <> ''
+        GROUP BY f.estado
+    """).fetchall()
+
+    # ── Por cobrar / cuotas pendientes por estado (saldos nunca negativos) ──
+    pend = conn.execute("""
+        SELECT f.estado,
+               COUNT(*) AS cuotas_pendientes,
+               ROUND(SUM(GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)))::numeric,2) AS por_cobrar
+        FROM cuotas c
+        JOIN financiamientos f ON c.financiamiento_id=f.id
+        LEFT JOIN (SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                   FROM pagos_detallados GROUP BY cuota_id) sub ON sub.cuota_id=c.id
+        WHERE GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)) > 0
+        GROUP BY f.estado
+    """).fetchall()
+
+    from collections import defaultdict
+    agg = defaultdict(lambda: {'total_contratos': 0, 'beneficiarios': 0, 'hombres': 0,
+                               'mujeres': 0, 'reembolsables': 0, 'no_reembolsables': 0,
+                               'donaciones': 0, 'monto_total': 0.0})
+    for r in estados_raw:
+        nombre = _ESTADO_CANON.get(_norm_estado(r['estado']), r['estado'].strip().upper())
+        a = agg[nombre]
+        a['total_contratos']   += int(r['total_contratos'] or 0)
+        a['beneficiarios']     += int(r['beneficiarios'] or 0)
+        a['hombres']           += int(r['hombres'] or 0)
+        a['mujeres']           += int(r['mujeres'] or 0)
+        a['reembolsables']     += int(r['reembolsables'] or 0)
+        a['no_reembolsables']  += int(r['no_reembolsables'] or 0)
+        a['donaciones']        += int(r['donaciones'] or 0)
+        a['monto_total']       += float(r['monto_total'] or 0)
+
+    pend_agg = defaultdict(lambda: {'cuotas_pendientes': 0, 'por_cobrar': 0.0})
+    for r in pend:
+        nombre = _ESTADO_CANON.get(_norm_estado(r['estado']), r['estado'].strip().upper())
+        pend_agg[nombre]['cuotas_pendientes'] += int(r['cuotas_pendientes'] or 0)
+        pend_agg[nombre]['por_cobrar']        += float(r['por_cobrar'] or 0)
+
+    estados = []
+    for nombre, a in agg.items():
+        d = dict(a)
+        d['estado'] = nombre
+        d['cuotas_pendientes'] = pend_agg.get(nombre, {}).get('cuotas_pendientes', 0)
+        d['por_cobrar'] = round(pend_agg.get(nombre, {}).get('por_cobrar', 0.0), 2)
+        estados.append(d)
+    estados.sort(key=lambda x: x['monto_total'], reverse=True)
+    estados = [e for e in estados if e['total_contratos'] > 0]
+
+    # ── Por Sub Tipo de financiamiento ──
+    tipos = conn.execute("""
+        SELECT COALESCE(NULLIF(TRIM(f.sub_tipo_financiamiento),''),'NO ESPECIFICADO') AS subtipo,
+               COUNT(*) AS total_contratos,
+               COUNT(DISTINCT f.cedula_beneficiario) AS beneficiarios,
+               ROUND(SUM(COALESCE(f.monto_total_usd,0))::numeric,2) AS monto_total,
+               ROUND(COALESCE(SUM(d.por_cobrar),0)::numeric,2) AS por_cobrar,
+               COALESCE(SUM(d.cuotas_pendientes),0) AS cuotas_pendientes
+        FROM financiamientos f
+        LEFT JOIN (
+            SELECT c.financiamiento_id,
+                   ROUND(SUM(GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)))::numeric,2) AS por_cobrar,
+                   COUNT(*) FILTER (WHERE GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)) > 0) AS cuotas_pendientes
+            FROM cuotas c
+            LEFT JOIN (SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                       FROM pagos_detallados GROUP BY cuota_id) sub ON sub.cuota_id=c.id
+            GROUP BY c.financiamiento_id
+        ) d ON d.financiamiento_id = f.id
+        GROUP BY subtipo
+        ORDER BY monto_total DESC
+    """).fetchall()
+
+    # ── Totales generales ──
+    totales = conn.execute("""
+        SELECT COUNT(*) AS total_contratos,
+               COUNT(DISTINCT cedula_beneficiario) AS beneficiarios,
+               ROUND(SUM(COALESCE(monto_total_usd,0))::numeric,2) AS monto_total
+        FROM financiamientos
+    """).fetchone()
+    gen_sexo = conn.execute("""
+        SELECT COUNT(DISTINCT f.cedula_beneficiario) FILTER (WHERE UPPER(COALESCE(b.sexo,'')) IN ('M','MASCULINO')) AS hombres,
+               COUNT(DISTINCT f.cedula_beneficiario) FILTER (WHERE UPPER(COALESCE(b.sexo,'')) IN ('F','FEMENINO')) AS mujeres
+        FROM financiamientos f
+        LEFT JOIN beneficiarios b ON b.cedula = f.cedula_beneficiario
+    """).fetchone()
+
+    tot = dict(totales)
+    tot['hombres'] = int(gen_sexo['hombres'] or 0)
+    tot['mujeres'] = int(gen_sexo['mujeres'] or 0)
+    tot['por_cobrar'] = round(sum(float(p['por_cobrar']) for p in pend_agg.values()), 2)
+    tot['cuotas_pendientes'] = int(sum(int(p['cuotas_pendientes']) for p in pend_agg.values()))
+    tot['reembolsables'] = int(sum(int(e['reembolsables']) for e in estados))
+    tot['no_reembolsables'] = int(sum(int(e['no_reembolsables']) for e in estados))
+    tot['donaciones'] = int(sum(int(e['donaciones']) for e in estados))
+
+    result_estados = estados
+
+    return {
+        'totales': tot,
+        'estados': result_estados,
+        'tipos': [dict(t) for t in tipos],
+    }
+
+
+@reportes_bp.route('/reporte/general', methods=['GET'])
+@login_required
+def resumen_general():
+    return jsonify(_resumen_general_data(get_db()))
+
+
+@reportes_bp.route('/reporte/general/excel', methods=['GET'])
+@login_required
+def resumen_general_excel():
+    conn = get_db()
+    data = _resumen_general_data(conn)
+
+    # Hoja 1: Resumen General (clave → valor)
+    t = data['totales']
+    resumen_df = pd.DataFrame([
+        {'Indicador': 'Total Contratos',       'Valor': t.get('total_contratos', 0)},
+        {'Indicador': 'Beneficiarios',         'Valor': t.get('beneficiarios', 0)},
+        {'Indicador': 'Hombres',               'Valor': t.get('hombres', 0)},
+        {'Indicador': 'Mujeres',               'Valor': t.get('mujeres', 0)},
+        {'Indicador': 'Monto Financiado (USD)', 'Valor': float(t.get('monto_total', 0))},
+        {'Indicador': 'Por Cobrar (USD)',      'Valor': float(t.get('por_cobrar', 0))},
+        {'Indicador': 'Cuotas Pendientes',     'Valor': t.get('cuotas_pendientes', 0)},
+        {'Indicador': 'Reembolsables',         'Valor': t.get('reembolsables', 0)},
+        {'Indicador': 'No Reembolsables',      'Valor': t.get('no_reembolsables', 0)},
+        {'Indicador': 'Donaciones',            'Valor': t.get('donaciones', 0)},
+    ])
+
+    # Hoja 2: Por Estado
+    estados_df = pd.DataFrame([{
+        'Estado': e['estado'], 'Contratos': e['total_contratos'],
+        'Beneficiarios': e['beneficiarios'], 'Hombres': e['hombres'],
+        'Mujeres': e['mujeres'], 'Monto Total (USD)': float(e['monto_total']),
+        'Por Cobrar (USD)': float(e['por_cobrar']),
+        'Cuotas Pend.': e['cuotas_pendientes'],
+        'Reembolsables': e['reembolsables'], 'No Reembolsables': e['no_reembolsables'],
+        'Donaciones': e['donaciones'],
+    } for e in data['estados']])
+
+    # Hoja 3: Por Sub Tipo de Financiamiento
+    tipos_df = pd.DataFrame([{
+        'Sub Tipo de Financiamiento': tp['subtipo'],
+        'Contratos': tp['total_contratos'], 'Beneficiarios': tp['beneficiarios'],
+        'Monto Total (USD)': float(tp['monto_total']),
+        'Por Cobrar (USD)': float(tp['por_cobrar']),
+        'Cuotas Pend.': tp['cuotas_pendientes'],
+    } for tp in data['tipos']])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
+        resumen_df.to_excel(writer, sheet_name='Resumen General', index=False)
+        estados_df.to_excel(writer, sheet_name='Por Estado', index=False)
+        tipos_df.to_excel(writer, sheet_name='Por Sub Tipo Financiamiento', index=False)
+        style_ws(writer.book['Resumen General'], "B07800")
+        style_ws(writer.book['Por Estado'], "1A3A6E")
+        style_ws(writer.book['Por Sub Tipo Financiamiento'], "006644")
+    buf.seek(0)
+    fname = f'Reporte_General_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+    return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     as_attachment=True, download_name=fname)
+
+
+def _month_range(fecha_desde, fecha_hasta):
+    """Generate list of (mes, anio) tuples covering the date range."""
+    from datetime import date
+    d = fecha_desde
+    h = fecha_hasta
+    months = []
+    while d <= h:
+        months.append((d.strftime('%m'), d.strftime('%Y')))
+        if d.month == 12:
+            d = d.replace(year=d.year + 1, month=1)
+        else:
+            d = d.replace(month=d.month + 1)
+    return months
+
+
 @reportes_bp.route('/reporte/mensual', methods=['GET'])
 @login_required
 def reporte_mensual():
+    from datetime import date as _date
     mes = request.args.get('mes', '')
     anio = request.args.get('anio', '')
+    fecha_desde = request.args.get('fecha_desde', '')
+    fecha_hasta = request.args.get('fecha_hasta', '')
     motores = request.args.get('motores', '') == '1'
+
     if not mes: mes = datetime.now().strftime('%m')
     if not anio: anio = datetime.now().strftime('%Y')
-    
+
     conn = get_db()
     motores_filter = "AND f.artes_de_pesca = 'MOTOR'" if motores else ""
+
+    use_range = bool(fecha_desde and fecha_hasta)
+    if use_range:
+        date_filter = "AND p.fecha_pago >= %s AND p.fecha_pago < (%s::date + 1)::text"
+        sql_params = [fecha_desde, fecha_hasta]
+    else:
+        date_filter = "AND to_char(p.fecha_pago::timestamp, 'MM') = %s AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s"
+        sql_params = [mes, anio]
+
     sql = f"""
         SELECT 
             f.estado,
@@ -113,37 +347,53 @@ def reporte_mensual():
         FROM pagos_detallados p
         JOIN cuotas c ON p.cuota_id = c.id
         JOIN financiamientos f ON c.financiamiento_id = f.id
-        WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s 
-          AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
-          {motores_filter}
+        WHERE 1=1 {date_filter} {motores_filter}
         GROUP BY f.estado
         ORDER BY monto_recuperado_usd DESC
     """
-    rows = conn.execute(sql, (mes, anio)).fetchall()
-    metas_rows = conn.execute(
-        "SELECT estado, monto_meta FROM metas_recaudacion WHERE mes=%s AND anio=%s",
-        (mes, anio)
-    ).fetchall()
+    rows = conn.execute(sql, sql_params).fetchall()
+
+    # Metas: for date range, sum across all months in range
+    if use_range:
+        months = _month_range(_date.fromisoformat(fecha_desde), _date.fromisoformat(fecha_hasta))
+        if months:
+            placeholders = ', '.join(['(%s, %s)'] * len(months))
+            flat = []
+            for m, a in months:
+                flat += [m, a]
+            metas_rows = conn.execute(
+                f"SELECT estado, monto_meta FROM metas_recaudacion WHERE (mes, anio) IN ({placeholders})",
+                flat
+            ).fetchall()
+        else:
+            metas_rows = []
+    else:
+        metas_rows = conn.execute(
+            "SELECT estado, monto_meta FROM metas_recaudacion WHERE mes=%s AND anio=%s",
+            (mes, anio)
+        ).fetchall()
     metas_dict = {r['estado']: r['monto_meta'] for r in metas_rows}
-    
+
     data_final = []
     for r in rows:
         d = dict(r)
         d['monto_recuperado_usd'] = float(d['monto_recuperado_usd'])
         d['monto_meta'] = metas_dict.get(d['estado'], 0)
         data_final.append(d)
-        
+
     total_usd = sum(r['monto_recuperado_usd'] for r in data_final)
     total_pagos = sum(r['num_pagos'] for r in data_final)
     total_meta = sum(metas_dict.values())
-    
+
     return jsonify({
         'data': data_final,
         'total_usd': round(total_usd, 2),
         'total_pagos': total_pagos,
         'total_meta': round(total_meta, 2),
         'mes': mes,
-        'anio': anio
+        'anio': anio,
+        'fecha_desde': fecha_desde or None,
+        'fecha_hasta': fecha_hasta or None
     })
 
 # ═══════════════════ REPORTE MENSUAL XLSX ═══════════════════
@@ -160,15 +410,26 @@ def reporte_excel():
     from openpyxl.styles import Font, PatternFill, Alignment, Border, Side, numbers
     from openpyxl.chart import BarChart, Reference
     from openpyxl.utils import get_column_letter
+    from datetime import date as _date
 
     mes  = request.args.get('mes', '')
     anio = request.args.get('anio', '')
+    fecha_desde = request.args.get('fecha_desde', '')
+    fecha_hasta = request.args.get('fecha_hasta', '')
     motores = request.args.get('motores', '') == '1'
     if not mes:  mes  = datetime.now().strftime('%m')
     if not anio: anio = datetime.now().strftime('%Y')
 
     conn = get_db()
     motores_filter = "AND f.artes_de_pesca = 'MOTOR'" if motores else ""
+    use_range = bool(fecha_desde and fecha_hasta)
+
+    if use_range:
+        date_filter = "AND p.fecha_pago >= %s AND p.fecha_pago < (%s::date + 1)::text"
+        sql_params = [fecha_desde, fecha_hasta]
+    else:
+        date_filter = "AND to_char(p.fecha_pago::timestamp, 'MM') = %s AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s"
+        sql_params = [mes, anio]
 
     # ── Data ──
     rows = conn.execute(f"""
@@ -179,17 +440,29 @@ def reporte_excel():
         FROM pagos_detallados p
         JOIN cuotas c ON p.cuota_id = c.id
         JOIN financiamientos f ON c.financiamiento_id = f.id
-        WHERE to_char(p.fecha_pago::timestamp, 'MM') = %s
-          AND to_char(p.fecha_pago::timestamp, 'YYYY') = %s
-          {motores_filter}
+        WHERE 1=1 {date_filter} {motores_filter}
         GROUP BY f.estado
         ORDER BY monto_usd DESC
-    """, (mes, anio)).fetchall()
+    """, sql_params).fetchall()
 
-    metas_rows = conn.execute(
-        "SELECT estado, monto_meta FROM metas_recaudacion WHERE mes=%s AND anio=%s",
-        (mes, anio)
-    ).fetchall()
+    if use_range:
+        months = _month_range(_date.fromisoformat(fecha_desde), _date.fromisoformat(fecha_hasta))
+        if months:
+            placeholders = ', '.join(['(%s, %s)'] * len(months))
+            flat = []
+            for m, a in months:
+                flat += [m, a]
+            metas_rows = conn.execute(
+                f"SELECT estado, monto_meta FROM metas_recaudacion WHERE (mes, anio) IN ({placeholders})",
+                flat
+            ).fetchall()
+        else:
+            metas_rows = []
+    else:
+        metas_rows = conn.execute(
+            "SELECT estado, monto_meta FROM metas_recaudacion WHERE mes=%s AND anio=%s",
+            (mes, anio)
+        ).fetchall()
     metas_dict = {r['estado']: r['monto_meta'] for r in metas_rows}
 
     total_usd  = sum(float(r['monto_usd']) for r in rows)
@@ -197,6 +470,7 @@ def reporte_excel():
     total_meta = sum(metas_dict.values())
     pct = min(100, round((total_usd / total_meta) * 100)) if total_meta > 0 else 0
     mes_nombre = MESES_NOMBRE.get(mes, mes)
+    periodo_label = f'{fecha_desde} — {fecha_hasta}' if use_range else f'{mes_nombre} {anio}'
 
     # ── Workbook ──
     wb = Workbook()
@@ -230,7 +504,7 @@ def reporte_excel():
 
     ws.merge_cells('A2:F2')
     c = ws['A2']
-    c.value = f'{mes_nombre} {anio}  —  FONPESCA'
+    c.value = f'{periodo_label}  —  FONPESCA'
     c.font = _font(False, WHITE, 11)
     c.fill = _fill(NAVY)
     c.alignment = _align('center')
@@ -451,13 +725,13 @@ def get_logs():
 @login_required
 def exportar_excel():
     conn = get_db()
-    raw_conn = conn.conn  # psycopg2 raw connection is extremely fast for Pandas
-    ben = pd.read_sql("SELECT * FROM beneficiarios ORDER BY estado, nombre", raw_conn)
-    fin = pd.read_sql("SELECT * FROM financiamientos ORDER BY estado, fecha_contrato", raw_conn)
+    ben = _df_from_query(conn, "SELECT * FROM beneficiarios ORDER BY estado, nombre")
+    fin = _df_from_query(conn, "SELECT * FROM financiamientos ORDER BY estado, fecha_contrato")
     
     bs_col = current_app.config.get('PAGOS_BS_COL', 'monto_bs_abonado')
     
-    pag = pd.read_sql(
+    pag = _df_from_query(
+        conn,
         f"""SELECT p.id, p.fecha_pago, p.{bs_col} AS monto_bs_abonado, p.tasa_bcv_dia,
                   p.monto_usd_abonado, p.metodo_pago, p.numero_referencia,
                   p.observaciones, p.creado,
@@ -468,10 +742,10 @@ def exportar_excel():
            JOIN cuotas c ON c.id=p.cuota_id
            JOIN financiamientos f ON f.id=c.financiamiento_id
            LEFT JOIN usuarios u ON u.id=p.registrado_por
-           ORDER BY p.fecha_pago DESC""",
-        raw_conn
+           ORDER BY p.fecha_pago DESC"""
     )
-    res = pd.read_sql(
+    res = _df_from_query(
+        conn,
         """SELECT f.estado, f.municipio,
                COUNT(*) AS total_contratos,
                COUNT(DISTINCT f.cedula_beneficiario) AS beneficiarios,
@@ -482,8 +756,7 @@ def exportar_excel():
            FROM financiamientos f
            WHERE f.estado IS NOT NULL
            GROUP BY f.estado, f.municipio
-           ORDER BY f.estado, monto_total_usd DESC""",
-        raw_conn
+           ORDER BY f.estado, monto_total_usd DESC"""
     )
     
     # Remove timezone from timestamps so Excel handles it
@@ -531,7 +804,7 @@ def exportar_financiamientos():
     sql = f"SELECT * FROM financiamientos {where} ORDER BY estado, fecha_contrato"
 
     conn = get_db()
-    df = pd.read_sql(sql, conn.conn, params=tuple(params) if params else None)
+    df = _df_from_query(conn, sql, tuple(params) if params else None)
     
     for col in df.select_dtypes(['datetimetz']).columns:
         df[col] = df[col].dt.tz_localize(None)
@@ -556,11 +829,14 @@ def exportar_recuperacion():
     estado_cuota = request.args.get('estado_cuota', '')
     mes_pago = request.args.get('mes_pago', '')
     anio_pago = request.args.get('anio_pago', '')
+    motores = request.args.get('motores', '') in ('1', 'true', 'True')
+    fecha_desde = request.args.get('fecha_desde', '')
+    fecha_hasta = request.args.get('fecha_hasta', '')
 
-    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, False, estado_cuota)
+    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota, fecha_desde, fecha_hasta)
     
     # Resumen SQL usa la misma lógica pero sin filtro estado_cuota para totales globales
-    resumen_sql, params2 = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, False, None)
+    resumen_sql, params2 = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, None, fecha_desde, fecha_hasta)
     resumen_sql = f"""
         SELECT estado                                              AS "Estado",
                COUNT(DISTINCT cedula_beneficiario)                AS "Beneficiarios",
@@ -577,8 +853,8 @@ def exportar_recuperacion():
         ORDER BY "Saldo Por Cobrar (USD)" DESC
     """
     conn = get_db()
-    df      = pd.read_sql(sql,         conn.conn, params=tuple(params))
-    df_res  = pd.read_sql(resumen_sql, conn.conn, params=tuple(params2))
+    df      = _df_from_query(conn, sql, tuple(params))
+    df_res  = _df_from_query(conn, resumen_sql, tuple(params2))
     
     # Renombrar columnas de inglés a español para el reporte
     df.rename(columns={
@@ -646,9 +922,10 @@ def exportar_recuperacion():
         style_ws(wb['Cuotas Recuperación'], "006644")
         style_ws(wb['Resumen por Estado'],  "B07800")
     buf.seek(0)
-    log_action('EXPORTAR_RECUPERACION', f"estado={estado} mun={municipio} q={q} ec={estado_cuota}", 'recuperacion')
+    log_action('EXPORTAR_RECUPERACION', f"estado={estado} mun={municipio} q={q} ec={estado_cuota} motores={motores}", 'recuperacion')
     sufijo = estado or 'todos'
-    fname = f"FONPESCA_Recuperacion_{sufijo}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
+    prefijo = 'Motores' if motores else 'Recuperacion'
+    fname = f"FONPESCA_{prefijo}_{sufijo}_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
     return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', as_attachment=True, download_name=fname)
 
 @reportes_bp.route('/recuperacion/finiquito/<int:fid>')
@@ -659,47 +936,17 @@ def generar_finiquito(fid):
     if not f: return jsonify({'error': 'Contrato no encontrado'}), 404
     f = dict(f)
     
-    cuotas = conn.execute('SELECT estado_cuota FROM cuotas WHERE financiamiento_id=%s', (fid,)).fetchall()
+    cuotas = conn.execute('''SELECT c.estado_cuota, c.monto_cuota,
+            COALESCE((SELECT SUM(p.monto_usd_abonado) FROM pagos_detallados p WHERE p.cuota_id = c.id), 0) AS abonado_usd
+            FROM cuotas c WHERE c.financiamiento_id=%s''', (fid,)).fetchall()
     if not cuotas:
         return jsonify({'error': 'Este contrato no tiene cuotas generadas'}), 400
-    if any(c['estado_cuota'] != 'Pagada' for c in cuotas):
+    # Considera pagada si estado='Pagada' O el abonado cubre el monto (contratos importados con estado NULL)
+    if any(c['estado_cuota'] != 'Pagada' and (c['monto_cuota'] or 0) - (c['abonado_usd'] or 0) > 0.01 for c in cuotas):
         return jsonify({'error': 'Aún existen cuotas pendientes. El contrato no está 100% solvente.'}), 400
         
-    import os
-    template_path = os.environ.get('PLANTILLA_FINIQUITO')
-    if template_path and os.path.isabs(template_path):
-        docx_path = template_path
-    else:
-        docx_path = os.path.join(current_app.root_path, template_path or 'FORMATO FINIQUITO 2026.docx')
-    doc = Document(docx_path)
-    
-    meses = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre']
-    now = datetime.now()
-    mes_actual = meses[now.month - 1]
-    anio_actual = str(now.year)
-    cedula_fmt = f.get('cedula_beneficiario') or ''
-    monto_val = f.get('monto_total_usd') or 0.0
-    monto_fmt = f"{monto_val:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
-
-    for p in doc.paragraphs:
-        if 'xxxxxxxx' in p.text: p.text = p.text.replace('xxxxxxxx', f.get('numero_contrato') or '')
-        if 'XXXXXXX' in p.text: p.text = p.text.replace('XXXXXXX', f.get('nombre_beneficiario') or '')
-        if 'XX XXX XXX' in p.text: p.text = p.text.replace('XX XXX XXX', cedula_fmt)
-        if 'XXXXXX' in p.text: p.text = p.text.replace('XXXXXX', f.get('estado') or '')
-        if 'XXXXX' in p.text: p.text = p.text.replace('XXXXX', mes_actual)
-        if 'XXXX' in p.text: p.text = p.text.replace('XXXX', anio_actual)
-
-    for t in doc.tables:
-        for r in t.rows:
-            for i, c in enumerate(r.cells):
-                if 'XXXXXX' in c.text:
-                    c.text = c.text.replace('XXXXXX', f.get('sub_tipo_financiamiento') or '')
-                elif 'XXXX' in c.text:
-                    if i == 0: c.text = c.text.replace('XXXX', f.get('programa') or '')
-                    elif i == 2: c.text = c.text.replace('XXXX', monto_fmt)
-    
-    buf = io.BytesIO()
-    doc.save(buf)
+    docx_bytes = generar_finiquito_docx(f, app_root_path=current_app.root_path)
+    buf = io.BytesIO(docx_bytes)
     buf.seek(0)
     log_action('EXPORTAR_FINIQUITO', f'Contrato: {f.get("numero_contrato")}', 'abonos_read')
     return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document', as_attachment=True, download_name=f'Finiquito_Solvencia_{f.get("cedula_beneficiario")}.docx')
