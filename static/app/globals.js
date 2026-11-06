@@ -269,6 +269,29 @@ export function toggleTipoContrato() {
     (tipo === 'COLECTIVO' || tipo === 'GRUPO SOLIDARIO') ? '' : 'none';
 }
 
+// FASE 3: genera el correlativo por estado via API (preview, no inserta).
+export async function genContrato() {
+  const estado = document.getElementById('f-estado').value;
+  const fecha = document.getElementById('f-fecha').value || '';
+  const anio = fecha.slice(0, 4);
+  const modalidad = document.getElementById('f-modalidad').value;
+  if (!estado) { showToast('Seleccione el estado primero', 'error'); return; }
+  if (!anio) { showToast('Ingrese la fecha del contrato', 'error'); return; }
+  try {
+    const r = await apiFetch(
+      `/fonpesca/api/financiamientos/correlativo?estado=${encodeURIComponent(estado)}` +
+      `&anio=${encodeURIComponent(anio)}&modalidad=${encodeURIComponent(modalidad)}`
+    );
+    const d = await r.json();
+    if (!r.ok) { showToast(d.error || 'Error al generar correlativo', 'error'); return; }
+    document.getElementById('f-numero').value = d.numero_contrato;
+    showToast('Correlativo generado: ' + d.numero_contrato, 'success');
+  } catch (e) {
+    showToast('Error de conexión', 'error');
+    console.error('genContrato:', e);
+  }
+}
+
 export function toggleSubtipoOtro() {
   const val = document.getElementById('f-subtipo').value;
   document.getElementById('f-subtipo-otro').style.display =
@@ -352,7 +375,6 @@ export async function saveFin() {
     integrantes
   };
 
-  if (!payload.numero_contrato) { showToast('Ingrese el número de contrato', 'error'); return; }
   if (!payload.nombre_beneficiario) { showToast('Ingrese el beneficiario', 'error'); return; }
 
   try {
@@ -364,7 +386,7 @@ export async function saveFin() {
     });
     const d = await r.json();
     if (!r.ok) { showToast(d.error || 'Error al guardar', 'error'); return; }
-    showToast(isEdit ? 'Financiamiento actualizado' : 'Financiamiento creado', 'success');
+    showToast(isEdit ? 'Financiamiento actualizado' : ('Financiamiento creado' + (d.generado ? ': ' + d.numero_contrato : '')), 'success');
     closeModal('modal-fin');
     if (typeof window.loadFin === 'function') window.loadFin();
   } catch (e) {

@@ -10,7 +10,7 @@ import { state, setME } from './state.js';
 import {
   showRecDetalle, openAbono, saveAbono, delAbono, calcAbono,
   onMetodoPagoChange, openFinModal, toggleTipoContrato, toggleSubtipoOtro,
-  agregarIntegranteFila, saveFin, calcMontos, calcCuota,
+  agregarIntegranteFila, saveFin, calcMontos, calcCuota, genContrato,
   showModalTotalRec, updateTotalRecModal,
   exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas,
   openReporteGeneral, exportarReporteGeneralExcel, exportarReporteGeneralPdf
@@ -49,6 +49,7 @@ window.toggleTipoContrato   = toggleTipoContrato;
 window.toggleSubtipoOtro    = toggleSubtipoOtro;
 window.agregarIntegranteFila = agregarIntegranteFila;
 window.saveFin              = saveFin;
+window.genContrato          = genContrato;
 window.calcMontos           = calcMontos;
 window.calcCuota            = calcCuota;
 window.showModalTotalRec    = showModalTotalRec;

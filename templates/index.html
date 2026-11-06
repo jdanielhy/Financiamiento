@@ -535,7 +535,7 @@ tbody tr:last-child{border-bottom:none}
       <div class="sec-title">Contrato</div>
           <div class="form-grid cols3">
             <div class="form-group"><label>Fecha</label><input type="date" id="f-fecha"></div>
-        <div class="form-group"><label>N° Contrato</label><input type="text" id="f-numero"></div>
+        <div class="form-group"><label>N° Contrato</label><div style="display:flex;gap:6px"><input type="text" id="f-numero" style="flex:1"><button type="button" class="btn btn-sm" onclick="genContrato()" title="Generar correlativo automático por estado">Generar</button></div></div>
         <div class="form-group"><label>Tipo Contrato</label><select id="f-tipo-contrato" onchange="toggleTipoContrato()"><option>INDIVIDUAL</option><option>COLECTIVO</option><option>GRUPO SOLIDARIO</option></select></div>
         <div class="form-group"><label>Modalidad</label><select id="f-modalidad"><option>REEMBOLSABLE</option><option>NO REEMBOLSABLE</option><option>DONACIÓN</option></select></div>
         <div class="form-group"><label>Origen</label><select id="f-origen"><option>ORDINARIO</option><option>ESPECIAL</option><option>TIENDA PESQUERA</option><option>DONACIÓN</option></select></div>

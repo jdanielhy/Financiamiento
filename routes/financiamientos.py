@@ -5,6 +5,7 @@ from flask import Blueprint, request, jsonify, current_app, send_file
 from db.connection import get_db
 from utils.security import login_required, require_perm, log_action
 from services.finiquito_service import generar_finiquito_docx
+from services.contrato_service import validar_o_generar, generar_siguiente_codigo
 
 
 def _add_months(source_date, months):
@@ -82,6 +83,24 @@ def get_financiamientos():
         params + [per_page, offset]
     ).fetchall()
     return jsonify({'total': total, 'data': [dict(r) for r in rows]})
+
+@financiamientos_bp.route('/correlativo', methods=['GET'])
+@login_required
+def get_correlativo():
+    """Devuelve el siguiente numero_contrato correlativo por estado (preview).
+
+    No inserta nada; solo calcula el siguiente SEQ para (estado, anio, modalidad).
+    Query params: estado, anio, modalidad.
+    """
+    estado = request.args.get('estado', '')
+    anio = request.args.get('anio', '')
+    modalidad = request.args.get('modalidad', '')
+    if not estado or not anio or not modalidad:
+        return jsonify({'error': 'Faltan estado, anio o modalidad'}), 400
+    codigo, err = generar_siguiente_codigo(estado, anio, modalidad)
+    if err:
+        return jsonify({'error': err}), 400
+    return jsonify({'ok': True, 'numero_contrato': codigo})
 
 @financiamientos_bp.route('/<int:fid>', methods=['GET'])
 @login_required
@@ -192,13 +211,21 @@ def create_financiamiento():
         d['cantidad_insumos'] = d.pop('cantidad')
     if 'gastos_admin_usd' in d and 'gastos_adm_usd' not in d:
         d['gastos_adm_usd'] = d.pop('gastos_admin_usd')
-    required = ['numero_contrato', 'cedula_beneficiario', 'nombre_beneficiario', 'modalidad', 'monto_total_usd', 'total_cuotas']
+    required = ['cedula_beneficiario', 'nombre_beneficiario', 'modalidad', 'monto_total_usd', 'total_cuotas']
     missing = [f for f in required if not d.get(f)]
     if missing:
         return jsonify({'error': f'Faltan campos obligatorios: {", ".join(missing)}'}), 400
     if not d.get('anio') and d.get('fecha_contrato'):
         d['anio'] = d['fecha_contrato'][:4]
     conn = get_db()
+    # FASE 3: generar correlativo por estado si el numero_contrato viene vacio.
+    numero, err_num, generado = validar_o_generar(
+        d.get('numero_contrato'), d.get('estado'), d.get('anio'), d.get('modalidad'), conn=conn
+    )
+    if err_num:
+        conn.rollback()
+        return jsonify({'error': err_num}), 400
+    d['numero_contrato'] = numero
     try:
         c = conn.cursor()
         ben_id = _sync_beneficiario(conn, d.get('cedula_beneficiario'), d.get('nombre_beneficiario'))
@@ -267,7 +294,7 @@ def create_financiamiento():
             f"{d.get('nombre_beneficiario')} | ${d.get('monto_total_usd')}",
             'financiamientos'
         )
-        return jsonify({'id': fin_id, 'ok': True})
+        return jsonify({'id': fin_id, 'ok': True, 'numero_contrato': d.get('numero_contrato'), 'generado': generado})
     except Exception as e:
         conn.rollback()
         logger.error("create_financiamiento: %s", e)
@@ -291,6 +318,13 @@ def update_financiamiento(fid):
         d['anio'] = d['fecha_contrato'][:4]
     conn = get_db()
     try:
+        # FASE 3: si el numero_contrato viene vacio al editar, conservar el existente.
+        if not d.get('numero_contrato'):
+            actual = conn.execute(
+                'SELECT "numero_contrato" FROM financiamientos WHERE id=%s', (fid,)
+            ).fetchone()
+            if actual and actual['numero_contrato']:
+                d['numero_contrato'] = actual['numero_contrato']
         conn.execute(
             '''UPDATE financiamientos SET anio=%s,fecha_contrato=%s,tipo_contrato=%s,
                numero_contrato=%s,estado=%s,municipio=%s,parroquia=%s,conppa=%s,comunidad_pesquera=%s,

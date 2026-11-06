@@ -263,4 +263,52 @@ _(Próximo: FASE 2 — nomenclatura.)_
 
 **Nota:** `LAG` es La Guaira, no Lara. El código `LAR` (creado para Lara) es nuevo.
 
-_(Próximo: FASE 3 — correlativo.)_
+---
+
+## FASE 3 — Correlativo por estado
+
+### Objetivo
+
+Generar automáticamente el `numero_contrato` en el backend al **crear** un financiamiento, usando un correlativo **por estado** (decisión del usuario): `MF-{ESTADO}-{SEQ}-{YY}-{R|NR}`, donde `SEQ` es la siguiente secuencia para el par `(código de estado, año, sufijo R/NR)`.
+
+### Implementación
+
+| Componente | Cambio |
+|---|---|
+| `utils/nomenclatura.py` | Módulo compartido: `ESTADO_TO_CODE`, `code_state()`, `suffix_for_modalidad()`, `yy_from_anio()`, `es_canonico()`, `parse_contrato()`, `build_contrato()`. Reutilizado por backfill (FASE 2) y servicio de correlativo (FASE 3). |
+| `services/contrato_service.py` | `generar_siguiente_codigo()` calcula el siguiente `SEQ` con `pg_advisory_xact_lock(hashtextextended('MF:COD:YY:SUF', 0))` para concurrencia segura; `validar_o_generar()` genera si viene vacío, valida si ya tiene valor. |
+| `routes/financiamientos.py` | Endpoint `GET /correlativo` (preview, NO inserta). En `create_financiamiento`, si `numero_contrato` viene vacío se genera (deja de ser obligatorio). En `update_financiamiento`, si viene vacío se conserva el existente (no regenerar, evita romper referencias de cuotas). |
+| `templates/index.html` | Botón "Generar" junto al campo N° Contrato (`genContrato()`). |
+| `static/app/globals.js` | `genContrato()` llama al endpoint y rellena el campo; `saveFin()` ya no exige número (el backend lo genera) y muestra el código generado. |
+| `static/app/main.js` | Expone `window.genContrato` (los `onclick` en HTML requieren exposición en `window`). |
+| `tests/test_contrato_service.py` | 14 unitarios (nomenclatura + `validar_o_generar` con mock) + 3 de integración (BD real: código canónico, sin colisión, secuencia independiente por estado). |
+
+### Detalle del algoritmo de correlativo
+
+1. Se mapea `estado` → código de 3 letras (`SUC`, `ZUL`, `LAG`, `LAR`, ...).
+2. `anio` → últimos 2 dígitos (`2026`→`26`).
+3. `modalidad` → sufijo (`REEMBOLSABLE`→`R`, `NO REEMBOLSABLE`→`NR`; DONACIÓN no genera).
+4. Se toma `pg_advisory_xact_lock` sobre la clave `MF:{COD}:{YY}:{SUF}` — serializa escrituras concurrentes por estado/año/modalidad.
+5. `SEQ = MAX(seq existente para la clave) + 1`, considerando solo filas con 3.ª parte numérica (guarda contra datos sucios que romperían el CAST).
+6. Se construye `MF-{COD}-{SEQ}-{YY}-{SUF}`.
+
+### Decisiones tomadas por mi cuenta (reportadas)
+
+1. **`numero_contrato` deja de ser obligatorio al crear** — si viene vacío, el backend genera el correlativo (antes el frontend lo exigía).
+2. **Al editar, si viene vacío se conserva el existente** — no se regenera, para no romper referencias en `cuotas.numero_contrato`.
+3. **El endpoint `/correlativo` es solo preview** — no inserta; el botón "Generar" solo rellena el campo. La inserción real ocurre al guardar.
+4. **`get_db_connection()` devuelve conexión cruda psycopg2** — se envuelve en `ConnWrapper` dentro de `generar_siguiente_codigo` para usar la misma API `.execute()` en ambos caminos (ruta y standalone).
+5. **Guarda `~ '^[0-9]+$'` en el `MAX(split_part::INTEGER)`** — un registro con secuencia no numérica ya no rompe la generación para esa clave.
+6. **Se mantienen los prefijos de programa** (`CF`, `C`, `DF`) como series válidas al editar — no se regeneran.
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Tests unitarios `test_contrato_service.py` | 14 passed |
+| Tests integración (BD real) | 3 passed |
+| Suite completa | **40 passed** (23 previos + 17 nuevos) |
+| Build esbuild (entry `static/app/main.js`) | **exit 0, 118 KB** |
+| Compilación Python (py_compile) | OK |
+
+_(Próximo: FASE 4 — clasificación: 246 financiamientos sin clasificar → "NO CLASIFICADO".)_
