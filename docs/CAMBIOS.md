@@ -383,4 +383,8 @@ Marcar como `NO CLASIFICADO` los financiamientos cuyos 3 campos de clasificació
 | Build esbuild | sin cambios de frontend (118 KB) |
 | Rollback real desde backup | Verificado (BD temporal restaurada = estado pre-update) |
 
-_(Próximo: FASE 5 — excepción ministerial.)_
+### Nota sobre FASE 5 — Excepción ministerial (decidida por el usuario)
+
+La excepción ministerial queda **pospuesta**: el usuario la definirá al final, cuando todo esté listo y funcionando. El único indicio en datos es `origen='ESPECIAL'` (342 registros), pero **no** se ejecutará ninguna migración/backfill hasta que el usuario indique el criterio exacto. Se retoma al cierre del proyecto (antes de consolidación).
+
+_(Próximo: FASE 6 — Reportes.)_
