@@ -81,4 +81,32 @@ Registro de cambios, decisiones y hallazgos de la optimización a producción (F
   - Backup: `pg_dump -h localhost -U postgres -d fonpesca -Fc -f C:\Temp\fonpesca_backup_fase1.dump`
   - Restaurar: `pg_restore -h localhost -U postgres -d fonpesca C:\Temp\fonpesca_backup_fase1.dump`
 
-_(Continuará con WP0.2: `numeric_money`.)_
+### WP0.2 — `numeric_money`: convertir REAL/DOUBLE a numeric con precisión decimal
+
+**Decisión de escala por categoría (reportada al usuario):** no todas las columnas REAL/DOUBLE son dinero. Se clasificaron en tres grupos:
+
+| Categoría | Columnas | Tipo destino | Motivo |
+|---|---|---|---|
+| **Dinero** (Bs/USD) | 45 | `numeric(18,2)` | Representación correcta de montos a 2 decimales |
+| **Tasa BCV** (`tasa_*`) | 13 | `numeric(18,6)` | Es un multiplicador: no truncar precisión guardada (hasta 4 decimales) |
+| **Cantidad** (`cantidad_insumos`) | 1 | `numeric(18,4)` | Puede ser fraccionaria |
+
+**Migración:** `ea11508af62f_numeric_money.py` (59 ALTER TYPE), cuelga de `4155d429c3f7`.
+
+**Hallazgo crítico (bug corregido):** el cast directo `real::numeric` de PostgreSQL produce **solo 6 dígitos significativos** (por `extra_float_digits`). El float32 almacenado `1017775.125` se convertía a `1017780.00` (error de **4.90**), perdiendo precisión en valores con >6 cifras. La verificación por suma no lo detectaba porque `sum(real)` también acumula en float32.
+
+**Fix:** cada ALTER TYPE usa `USING col::double precision::numeric(...)`. `float4→float8` es exacto (widening sin pérdida) y `float8→numeric` conserva ~15 dígitos. Con esto, `1017775.125::double precision::numeric(18,2) = 1017775.13` (correcto).
+
+**Proceso de corrección (rollback real):** la BD viva se restauró desde `fonpesca_backup_fase1.dump` (volvió a `real`, alembic `4155d429c3f7`) y se re-aplicó la migración corregida. La BD viva quedó en `ea11508af62f (head)`, sin columnas REAL/DOUBLE.
+
+**Verificación (aislada, valor por valor):** se restauró el backup en `fonpesca_verify_test` (real original) y `fonpesca_mig_test` (backup + migración corregida). Se compararon las 59 columnas por PK (98,618 filas) con tolerancia `medio centavo + error float32 relativo`:
+
+- **Resultado: 0 fallos** en las 59 columnas. Las únicas diferencias son el redondeo a la escala (≤ medio centavo) y el ruido de representación float32 (~6e-8 relativo).
+- La BD viva quedó idéntica a `fonpesca_mig_test` (suma `total_abonado_bs` = 685756573.53 en ambas).
+- BDs temporales `fonpesca_verify_test` y `fonpesca_mig_test` eliminadas.
+
+**Reversibilidad:** `alembic downgrade -1` (numeric→real/double) + `alembic upgrade head` (re-aplica) terminan sin error.
+
+**Nota sobre el rollback:** el `alembic downgrade` NO restaura los valores originales (numeric→real pierde decimales). El rollback real sigue siendo restaurar `fonpesca_backup_fase1.dump`.
+
+_(Continuará con WP0.3: `dates_to_date` + `data_quality_issues`.)_
