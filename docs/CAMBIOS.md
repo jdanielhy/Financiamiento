@@ -203,3 +203,64 @@ _(Continuará con WP0.4: `verify_saldos.py` — corregir `por_cobrar` vs derivac
 - `C:\Temp\fonpesca_backup_wp04.dump` — post-numeric_money + data_quality_issues (pre-backfill por_cobrar).
 
 _(Próximo: FASE 2 — nomenclatura.)_
+
+---
+
+## FASE 2 — Nomenclatura (`numero_contrato`)
+
+**Objetivo:** normalizar los códigos de contrato al formato canónico `MF-{ESTADO}-{SEQ}-{YY}-{R|NR}`, conservando los identificadores existentes (no regenerarlos) y rellenando los NULLs.
+
+### Diagnóstico (scripts `diagnose_contracts.py` + `investigate_contracts.py` + `preflight_contracts.py`)
+
+**Estado inicial (por tabla):**
+
+| Tabla | Total | Canónico | NULL | Otros no-canónicos |
+|---|---|---|---|---|
+| financiamientos | 4,901 | 3,580 | 917 | 404 |
+| cuotas | 4,198 | 4,036 | 0 | 162 |
+| renov_parque_motor | 1,302 | 1,029 | 140 | 133 |
+| actividades_conexas | 231 | 203 | 7 | 21 |
+
+**Hallazgos clave:**
+1. **El formato canónico dominante es `MF-{ESTADO}-{SEQ}-{YY}-{R|NR}`** (5 partes, 3 letras de estado, secuencia, año 2 dígitos, sufijo R/NR).
+2. **La posición 2 es código de estado/municipio** (`SUC`, `ZUL`, `LAG`=La Guaira, `LGU`=Lagunillas, etc.).
+3. **`CF-` (239), `C-` (9), `DF-` (32) son series SEPARADAS** — `CF→MF` colisiona 239/239 (existe `MF-XXX-N-YY-R` para cada `CF-XXX-N-YY-R`). No se pueden fusionar.
+4. **`LG` (269) = La Guaira** (abreviación 2-letras de `LAG`); **`NE` (26) = Nueva Esparta** (abreviación de `NUE`); **`ZUIL` (1) = typo de `ZUL`**.
+5. **`LAG` NO es Lara** — es La Guaira (verificado por campo `estado`).
+6. **`LARA` no tenía código en ninguna tabla** — se creó `LAR`.
+7. **`modalidad` determina el sufijo**: `REEMBOLSABLE→R`, `NO REEMBOLSABLE→NR` (0 excepciones cuando hay modalidad; 232 con modalidad NULL son códigos existentes).
+8. **La secuencia `SEQ` es única por (código, año, sufijo)** — verificado 0 duplicados.
+
+### Decisiones de FASE 2 (reportadas para aprobación)
+
+1. **Normalizar solo abreviaciones inequívocas y sin colisión:** `LG→LAG`, `NE→NUE`. Verificado 0 colisiones en las 4 tablas.
+2. **NO fusionar variantes 3-letras** (`LGU→LAG`, `NES→NUE`, `DEL→DTA`, `DIS→DCA`, `MÉR→MER`, `TÁC→TAC`, `AMA→AMZ`) — la preflight detectó 79 colisiones en financiamientos y 36 en cuotas. Se mantienen como están.
+3. **NO fusionar prefijos de programa** (`CF`, `C`, `DF`) — son series separadas (colisionan).
+4. **Generar códigos para los 875 financiamientos NULL no-DONACIÓN** en formato `MF-{COD}-{SEQ}-{YY}-{R|NR}`, secuencia por (código, año, sufijo).
+5. **Dejar 42 financiamientos DONACIÓN como NULL** — no son contratos (los 4 existentes usan `CERTIFICADON°XXX-2026`).
+6. **Generar códigos propios para renov/actividades NULLs** (112 renov) siguiendo su secuencia; 28 renov + 7 actividades sin estado/año quedan NULL.
+7. **13 valores no-parseables** (anotaciones: `TIENDA`, `FALTACTO`, `CERTIFICADON°`, `TA-*`, `TI`, `TIENDAITINERANTE`, `LG-3-25-NR`) se mantienen como están — no son contratos.
+
+### Aplicación
+
+- **Backup pre-FASE 2:** `C:\Temp\fonpesca_backup_fase2_pre_backfill.dump` (585 KB, `pg_restore -l` validado).
+- **Script:** `scripts/backfill_contracts.py` (dry-run + `--apply` + `--verify`).
+- **Resultado:** 295 normalizados (36 fin + 126 cuotas + 105 renov + 28 actv), 875 generados, 0 colisiones, 112 renov generados, 0 cuotas a sincronizar.
+
+### Verificación final
+
+| Métrica | Resultado |
+|---|---|
+| financiamientos con código | 4,859 / 4,901 (42 NULL = DONACIÓN) |
+| duplicados financiamientos | **0** (UNIQUE satisfecho) |
+| cuotas NULLs | **0** |
+| renov NULLs | 28 (sin estado/año) |
+| actividades NULLs | 7 (sin estado/año) |
+| no-parseables | 13 (anotaciones) |
+| Suite pytest | **23 passed** |
+
+**Bug latente corregido en `tests/test_concurrency.py`:** `_bd_disponible()` usaba default `admin123` pero `_ensure_pool()` usaba `postgres` (de `db/connection.py`). Sin `DATABASE_URL` en el entorno, `_bd_disponible()` conectaba pero `_ensure_pool()` fallaba con `UnicodeDecodeError` (libpq devuelve error cp1252 que psycopg2 no decodifica). Se fijó un default compartido (`_TEST_DB_URL`).
+
+**Nota:** `LAG` es La Guaira, no Lara. El código `LAR` (creado para Lara) es nuevo.
+
+_(Próximo: FASE 3 — correlativo.)_

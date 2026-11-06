@@ -77,13 +77,14 @@ class TestPoolLazy:
 
 
 # ── Parte 2: integracion (requiere BD) ─────────────────────────────────
+# Default compartido entre _bd_disponible() y _ensure_pool() (via env)
+_TEST_DB_URL = "postgresql://postgres:admin123@localhost:5432/fonpesca"
+
+
 def _bd_disponible():
     """Verifica si hay una BD accesible via DATABASE_URL."""
     import psycopg2
-    url = os.environ.get(
-        "DATABASE_URL",
-        "postgresql://postgres:admin123@localhost:5432/fonpesca",
-    )
+    url = os.environ.get("DATABASE_URL", _TEST_DB_URL)
     import re
     m = re.match(r"postgres(ql)?://([^:]+):([^@]+)@([^:/]+):(\d+)/(.+)", url)
     if not m:
@@ -103,6 +104,8 @@ def _bd_disponible():
 class TestConcurrenciaReal:
     def test_dos_conexiones_simultaneas(self):
         """Dos threads obtienen conexiones del pool y ejecutan consultas."""
+        # Asegurar que _ensure_pool() use el mismo default que _bd_disponible()
+        os.environ.setdefault("DATABASE_URL", _TEST_DB_URL)
         # Reset del pool para usar la BD real
         conn_mod._pool = None
         conn_mod._ensure_pool()
