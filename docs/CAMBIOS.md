@@ -109,4 +109,36 @@ Registro de cambios, decisiones y hallazgos de la optimización a producción (F
 
 **Nota sobre el rollback:** el `alembic downgrade` NO restaura los valores originales (numeric→real pierde decimales). El rollback real sigue siendo restaurar `fonpesca_backup_fase1.dump`.
 
-_(Continuará con WP0.3: `dates_to_date` + `data_quality_issues`.)_
+### WP0.3 — `dates_to_date` (DIFERIDO) + `data_quality_issues` + `sanitize_dates.py`
+
+**Hallazgo crítico (la app depende de fechas TEXT):** hay **19 columnas de fecha TEXT**. La app las usa como strings:
+
+- `financiamientos.py:24`: `datetime.strptime(fecha_contrato[:10], '%Y-%m-%d')` — corta el string.
+- `financiamientos.py:200`: `d['anio'] = d['fecha_contrato'][:4]` — corta el string.
+- `reportes.py:335,428`: `p.fecha_pago < (%s::date + 1)::text` — compara `date < text`.
+
+Convertir estas columnas a `DATE` **rompería la app** (el slicing `[:10]` no existe en DATE; `date < text` no tiene operador). La conversión requiere un cambio **coordinado** migración + código (financiamientos.py, reportes.py).
+
+**Decisión (reportada al usuario, diferida):** NO se ejecuta `dates_to_date` en este WP. Se ejecuta la parte **segura**:
+1. Tabla `data_quality_issues` (registro de valores anómalos, aditiva, reversible).
+2. `scripts/sanitize_dates.py` — diagnóstico CLI que clasifica formatos y registra los issues.
+
+**Migración:** `0aca5888fe19_data_quality_issues_table.py` (CREATE TABLE aditiva). Aplicada a BD viva (`alembic current` = `0aca5888fe19`). Añadida a `db/schema.py` para consistencia con `init_db()`.
+
+**Diagnóstico `sanitize_dates.py` ejecutado (resultado):**
+
+| Columna | Issue principal | Detalle |
+|---|---|---|
+| `financiamientos.fecha_tasa_bcv` | 4,314× `S/I` + 2× rango | Marca "sin información" |
+| `financiamientos.fecha_contrato` | 1,307× nombre de mes | `'JULIO'`, `'ABRIL'`, `'MARZO'`… sin día/año |
+| `pagos_detallados.fecha_pago` | 277× sentinela | `1900-01-01`, `1904-07-24`, `1900-10-07` |
+| `cuotas.fecha_cuota` | 19× sentinela + 15× malformada + 4× monto | `24/112025`, `198/09/25`, `0812/2025` |
+| `beneficiarios.fecha_nacimiento` | 2× monto + 1× sentinela + 1× malformada | `'85,09'`, `'616,88'`, `'26/091965'` |
+| `renov_parque_motor.fecha_pago_50_2` | 7× monto + 21× año 2 dígitos | `'3.183.995,00'`, `'17/6/26'` |
+| `renov_parque_motor.fecha_cuota_1` | 7× año 2 dígitos | `'17/6/26'` |
+
+**Registro:** 5,992 valores anómalos detectados → **83 combinaciones únicas** en `data_quality_issues` (FECHA_SENTINELA 44, FORMATO_MALFORMADO 16, MES_SIN_FECHA 10, MONTO_EN_COLUMNA_FECHA 7, ANIO_2_DIGITOS 4, SIN_INFORMACION 1, FORMATO_NO_PARSEABLE 1). No se borra ni modifica ningún valor — solo se registra.
+
+**Nota:** la conversión `dates_to_date` se hará en una fase posterior como cambio coordinado migración + código (financiamientos.py, reportes.py), con la app detenida y tests previos.
+
+_(Continuará con WP0.4: `verify_saldos.py` — corregir `por_cobrar` vs derivación.)_

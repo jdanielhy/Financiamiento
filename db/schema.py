@@ -79,6 +79,18 @@ def init_db():
             usuario_nombre TEXT, accion TEXT NOT NULL,
             detalle TEXT, ip TEXT, modulo TEXT
         )""",
+        """CREATE TABLE IF NOT EXISTS data_quality_issues (
+            id SERIAL PRIMARY KEY,
+            fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            tabla TEXT NOT NULL,
+            columna TEXT NOT NULL,
+            valor TEXT,
+            tipo_issue TEXT NOT NULL,
+            descripcion TEXT,
+            referencia TEXT,
+            resuelto BOOLEAN DEFAULT FALSE,
+            creado TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )""",
         """CREATE INDEX IF NOT EXISTS idx_pagos_cuota       ON pagos_detallados(cuota_id)""",
         """CREATE INDEX IF NOT EXISTS idx_pagos_cuota_fecha ON pagos_detallados(cuota_id, fecha_pago)""",
         """CREATE INDEX IF NOT EXISTS idx_fin_estado        ON financiamientos(estado)""",
