@@ -163,3 +163,43 @@ _(Continuará con WP0.4: `verify_saldos.py` — corregir `por_cobrar` vs derivac
 **Suite:** 19 passed (exit 0) — la app sigue derivando el saldo correctamente.
 
 **Nota:** el `--fix` es idempotente (re-ejecutarlo no cambia nada porque ya no hay NULL/negativo/stale). Sin `--fix`, el script solo reporta (read-only).
+
+### WP0.5 — Tests de concurrencia (pool diferido) + importador CLI
+
+**Tests de concurrencia (`tests/test_concurrency.py`, 4 tests nuevos):** validan el pool diferido de `db/connection.py`:
+
+| Test | Qué verifica |
+|---|---|
+| `test_pool_creates_single_instance` | El pool se crea **una sola vez** (singleton) y usa `minconn=2 maxconn=10`. |
+| `test_pool_lazy_no_connect_on_import` | El pool **NO conecta al importar** el módulo (lazy) — se crea en el primer `_ensure_pool()`. |
+| `test_pool_thread_safe` | 4 threads llamando `_ensure_pool()` concurrentemente reciben el **mismo pool** (lock), sin crear duplicados. |
+| `test_dos_conexiones_simultaneas` | **Integración real** (skip si no hay BD): 2 threads obtienen conexiones del pool y ejecutan `SELECT` simultáneamente sin "pool exhausted" ni deadlock. |
+
+**Importador CLI:** `db/importer.py` tiene `__main__` (acepta `data_dir` como `sys.argv[1]`) y `import_csvs()` — verificado importable e invocable. Los CSVs no están en el repo (`data/` no existe; son datos de producción), por lo que el import end-to-end se probará cuando se disponga de los archivos.
+
+**Resultado de FASE 1 (estado de BD):**
+- `alembic current` = `0aca5888fe19 (head)`.
+- **0 columnas REAL/DOUBLE** (todas numeric).
+- **0 por_cobrar negativos**, **0 por_cobrar NULL** (4,198/4,198 consistentes con la derivación).
+- `data_quality_issues`: 83 issues registrados.
+- Conteos: financiamientos 4,901 · cuotas 4,198 · pagos 3,811 · beneficiarios 4,221.
+
+**Suite completa:** **23 passed** (19 originales + 4 de concurrencia), exit 0.
+
+---
+
+## Fin de FASE 1 — Punto de corte seguro
+
+**FASE 1 completa** (WP0.0 → WP0.5). Decisión reportada al usuario antes de FASE 2:
+
+### Decisiones de FASE 1 (para aprobación)
+1. **WP0.3 `dates_to_date` DIFERIDO** — la app depende de que las fechas sean TEXT (`financiamientos.py:24,200` slicing; `reportes.py:335,428` `date < text`). Convertir a DATE rompería la app. Se hizo la parte segura (`data_quality_issues` + `sanitize_dates.py`); la conversión será cambio coordinado migración+código en fase posterior.
+2. **WP0.4 backfill `por_cobrar`** — la columna era stale (1,351 cuotas con valores desactualizados del Excel, 40 negativas). La app deriva el saldo y NO usa la columna, pero se corrigió para eliminar la contradicción en la BD. Sin impacto funcional.
+3. **Pendiente para FASE 2 (backfill contratos)** — conservar identificadores `MF-COJ-…` existentes (no regenerarlos).
+4. **Pendiente para FASE 4 (clasificación)** — 246 financiamientos sin clasificar → "NO CLASIFICADO".
+
+### Backups disponibles (rollback real)
+- `C:\Temp\fonpesca_backup_fase1.dump` — pre-numeric_money (estado FASE 0).
+- `C:\Temp\fonpesca_backup_wp04.dump` — post-numeric_money + data_quality_issues (pre-backfill por_cobrar).
+
+_(Próximo: FASE 2 — nomenclatura.)_
