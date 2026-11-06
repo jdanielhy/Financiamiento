@@ -58,6 +58,27 @@ Registro de cambios, decisiones y hallazgos de la optimización a producción (F
 
 ---
 
-## FASE 1 — WP0 (pendiente de aprobación)
+## FASE 1 — WP0
 
-_(Se documentará al ejecutar.)_
+### WP0.0 — Verificación de consistencia Alembic ↔ esquema vivo
+
+**Hallazgo (divergencia confirmada):** la migración inicial `16965abba91e_initial_schema.py` es un **stub vacío** (`upgrade()`/`downgrade()` = `pass`). El esquema real lo define `db/schema.py` (`init_db()`, DDL crudo) al arrancar la app, NO Alembic. Además, `migrations/env.py` tiene `target_metadata = None` (no hay modelo SQLAlchemy; el autogenerate no puede comparar contra un modelo).
+
+**Decisión (alineación segura, no destructiva):** la interpretación literal de "dejar el esquema como la migración inicial declara" sería **destructiva** (borrar tablas), porque la migración inicial no declara nada. En su lugar se creó una migración de **adopción** del estado actual:
+
+- `4155d429c3f7_align_schema_adopcion.py` — `upgrade()`/`downgrade()` = `pass` (no toca datos ni tablas). Registra el esquema vivo como línea base de la cadena de Alembic. Las migraciones futuras (`numeric_money`, `dates_to_date`) colgarán de `4155d429c3f7` y serán idempotentes y reversibles.
+
+**Criterio cumplido:** `alembic upgrade head` + `alembic downgrade -1` + `alembic upgrade head` terminan sin error. La BD quedó en `4155d429c3f7 (head)`.
+
+**Datos verificados (BD viva):** 11 tablas de negocio + `alembic_version` = 12. **59 columnas REAL/DOUBLE** en 7 tablas: `actividades_conexas` 19, `renov_parque_motor` 24, `financiamientos` 8, `pagos_detallados` 4, `cuotas` 2, `financiamiento_integrantes` 1, `metas_recaudacion` 1. Conteos: financiamientos 4901, cuotas 4198, pagos_detallados 3811, beneficiarios 4221.
+
+### WP0.1 — Backup probado (innegociable)
+
+- **Backup:** `C:\Temp\fonpesca_backup_fase1.dump` (0.5 MB), `pg_dump -Fc` (PostgreSQL 18), servidor 18.3.
+- **Prueba de restauración real:** `pg_restore` en BD temporal `fonpesca_restore_test` → exit 0. Conteos idénticos a la BD real: financiamientos 4901, cuotas 4198, pagos_detallados 3811, beneficiarios 4221. La BD temporal se eliminó.
+- **Rollback real (de ahora en adelante):** restaurar `fonpesca_backup_fase1.dump` (NO `alembic downgrade`).
+- Comandos de referencia:
+  - Backup: `pg_dump -h localhost -U postgres -d fonpesca -Fc -f C:\Temp\fonpesca_backup_fase1.dump`
+  - Restaurar: `pg_restore -h localhost -U postgres -d fonpesca C:\Temp\fonpesca_backup_fase1.dump`
+
+_(Continuará con WP0.2: `numeric_money`.)_
