@@ -142,3 +142,24 @@ Convertir estas columnas a `DATE` **rompería la app** (el slicing `[:10]` no ex
 **Nota:** la conversión `dates_to_date` se hará en una fase posterior como cambio coordinado migración + código (financiamientos.py, reportes.py), con la app detenida y tests previos.
 
 _(Continuará con WP0.4: `verify_saldos.py` — corregir `por_cobrar` vs derivación.)_
+
+### WP0.4 — `verify_saldos.py`: corregir `cuotas.por_cobrar` vs la derivación de la app
+
+**Hallazgo:** la app (`financiamientos.py`, `reportes.py`) **deriva** el saldo pendiente en tiempo real como `GREATEST(0, monto_cuota - SUM(pagos.monto_usd_abonado))`. La columna `cuotas.por_cobrar` es un campo **importado** del Excel original que la app **no usa** para cálculos (solo `db/schema.py` y `db/importer.py` la referencian; `financiamientos.py` inserta/actualiza cuotas **sin setearla** → queda NULL para cuotas nuevas).
+
+**Estado detectado (inconsistencia de datos):** de 4,198 cuotas:
+- **1,351 STALE** — `por_cobrar` persistido ≠ derivación real.
+- **40 NEGATIVOS** — `por_cobrar < 0` (inválido).
+- **329 NULL** — cuotas creadas por la app.
+
+**Ejemplo representativo:** `id=1317` con `monto_cuota=365.25` pero `por_cobrar persistido=3786.80` (10× el monto) — dato stale del Excel que no refleja los pagos registrados.
+
+**Decisión (corrección):** se creó `scripts/verify_saldos.py` con un **backfill integral** (un solo `UPDATE` vía CTE) que fija `por_cobrar = GREATEST(0, monto_cuota - SUM(monto_usd_abonado))` para toda cuota con `NULL`, negativo o diferencia > 0.005. No modifica `monto_cuota`, `pagos`, ni ninguna otra columna. La app no usa la columna, así que **no hay impacto funcional** — solo se elimina la contradicción en la BD.
+
+**Backup previo:** `C:\Temp\fonpesca_backup_wp04.dump` (estado post-numeric_money + data_quality_issues, 584 KB) — rollback real disponible.
+
+**Resultado tras el backfill:** 1,264 cuotas actualizadas → **NULL=0, Negativos=0, STALE=0** (4,198/4,198 consistentes).
+
+**Suite:** 19 passed (exit 0) — la app sigue derivando el saldo correctamente.
+
+**Nota:** el `--fix` es idempotente (re-ejecutarlo no cambia nada porque ya no hay NULL/negativo/stale). Sin `--fix`, el script solo reporta (read-only).
