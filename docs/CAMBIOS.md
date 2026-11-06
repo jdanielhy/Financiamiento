@@ -328,4 +328,59 @@ Se arrancó `run_local.py` (Waitress) y se probó el flujo completo vía HTTP:
 | Cero residuo (fin/cuotas/beneficiario de prueba) | Verificado con psql: 0 filas |
 | Secuencia `SUC/26/R` tras delete | Restaurada a max=40 |
 
-_(Próximo: FASE 4 — clasificación: 246 financiamientos sin clasificar → "NO CLASIFICADO".)_
+---
+
+## FASE 4 — Clasificación
+
+### Objetivo
+
+Marcar como `NO CLASIFICADO` los financiamientos cuyos 3 campos de clasificación (`tipo_financiamiento`, `sub_tipo_financiamiento`, `programa`) están todos vacíos/NULL, en lugar de dejarlos NULL. Así quedan explícitos en filtros y reportes.
+
+### Diagnóstico
+
+| Métrica | Valor |
+|---|---|
+| Total financiamientos | 4,901 |
+| `tipo_financiamiento` NULL | 248 |
+| `sub_tipo_financiamiento` NULL | 248 |
+| `programa` NULL | 246 |
+| **Totalmente sin clasificar (3 campos NULL)** | **246** (origen `ABONOS` 215 + `RENOV` 31) |
+| Parcialmente clasificadas (`programa`=PESCA SUSTENTABLE, tipo/sub_tipo NULL) | 2 (se dejan como están) |
+| Columna dedicada "clasificación" | No existe |
+
+### Implementación
+
+| Componente | Cambio |
+|---|---|
+| `utils/clasificacion.py` | Reglas compartidas: `PENDIENTE='NO CLASIFICADO'`, `es_sin_clasificar(tipo, sub_tipo, programa)`, `sql_predicate()` y `sql_set_pendiente()` (fragmentos SQL reutilizables). |
+| `scripts/classify_financiamientos.py` | `--dry-run` (reporte), `--apply` (UPDATE transaccional + registro en `logs` con `usuario_id` de admin), `--verify`. |
+| `tests/test_clasificacion.py` | 12 unitarios: `es_sin_clasificar` (NULL/vacío/espacios/presentes), constantes, fragmentos SQL. |
+
+### Decisiones tomadas por mi cuenta (reportadas)
+
+1. **Alcance = 246 filas totalmente NULL** (decisión del usuario): se marcan `NO CLASIFICADO` en `tipo_financiamiento`, `sub_tipo_financiamiento` y `programa`.
+2. **Las 2 filas parciales se dejan como están** (`programa=PESCA SUSTENTABLE`, tipo/sub_tipo NULL) — decisión del usuario; no se tocan.
+3. **El log usa `usuario_id` del admin (1)** — la primera versión usó `usuario_id=0` y violó la FK `logs_usuario_id_fkey`; el rollback preservó los datos. Se corrigió consultando el id de `username='admin'`.
+4. **Transacción atómica**: UPDATE + INSERT en `logs` se comitean juntos; si el log falla, rollback total (verificado: 246 intactos tras el fallo inicial).
+5. **Predicado con `TRIM` + `COALESCE`** para tratar NULL, `''` y `'   '` como equivalentes, consistente con el fallback `'NO ESPECIFICADO'` de `reportes.py`.
+
+### Backups (rollback real, no `alembic downgrade`)
+
+- **Backup pre-aplicación:** `C:\Temp\fonpesca_backup_fase4_pre_clasificacion.dump` (557 KB, `pg_restore -l` validado).
+- **Prueba de restauración real:** se restauró el dump en una BD temporal `fonpesca_restore_proof` (EXIT 0) → **246 sin clasificar y 4,901 financiamientos** (estado pre-update). Se eliminó la BD temporal. Con esto, el rollback real de FASE 4 es viable desde el backup.
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Dry-run | 246 |
+| `--apply` | **246 actualizados** |
+| `--verify`: sin clasificar (3 NULL) | **0** |
+| `--verify`: marcados `NO CLASIFICADO` | **246** |
+| `--verify`: con algún campo vacío | 2 (parciales, intactas) |
+| Tests `test_clasificacion.py` | 12 passed |
+| Suite completa | **52 passed** (40 previos + 12 nuevos) |
+| Build esbuild | sin cambios de frontend (118 KB) |
+| Rollback real desde backup | Verificado (BD temporal restaurada = estado pre-update) |
+
+_(Próximo: FASE 5 — excepción ministerial.)_
