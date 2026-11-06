@@ -311,4 +311,21 @@ Generar automáticamente el `numero_contrato` en el backend al **crear** un fina
 | Build esbuild (entry `static/app/main.js`) | **exit 0, 118 KB** |
 | Compilación Python (py_compile) | OK |
 
+### Verificación en vivo (servidor real, `admin/admin123`, puerto 5000)
+
+Se arrancó `run_local.py` (Waitress) y se probó el flujo completo vía HTTP:
+
+| Prueba | Resultado |
+|---|---|
+| `GET /correlativo?estado=SUCRE&anio=2026&modalidad=REEMBOLSABLE` | **200** → `MF-SUC-41-26-R` (max real 40 + 1) |
+| `GET /correlativo?estado=ZULIA&anio=2026&modalidad=NO REEMBOLSABLE` | **200** → `MF-ZUL-1-26-NR` (sin registros previos → 1) |
+| `GET /correlativo?estado=LA GUAIRA&anio=2025&modalidad=REEMBOLSABLE` | **200** → `MF-LAG-76-25-R` (max real 75 + 1) |
+| `GET /correlativo?modalidad=DONACIÓN` | **400** (correcto, no genera sufijo) |
+| `GET /correlativo` sin `modalidad` | **400** (campo faltante) |
+| `POST /financiamientos` con `numero_contrato=""` | **200** → `{"generado":true,"numero_contrato":"MF-SUC-41-26-R"}` |
+| `GET /financiamientos/16464` | `numero_contrato` persistido = `MF-SUC-41-26-R` |
+| `DELETE /financiamientos/16464` | **200** → `{"ok":true}` |
+| Cero residuo (fin/cuotas/beneficiario de prueba) | Verificado con psql: 0 filas |
+| Secuencia `SUC/26/R` tras delete | Restaurada a max=40 |
+
 _(Próximo: FASE 4 — clasificación: 246 financiamientos sin clasificar → "NO CLASIFICADO".)_
