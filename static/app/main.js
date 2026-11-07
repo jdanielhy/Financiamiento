@@ -13,7 +13,8 @@ import {
   agregarIntegranteFila, saveFin, calcMontos, calcCuota, genContrato,
   showModalTotalRec, updateTotalRecModal,
   exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas,
-  openReporteGeneral, exportarReporteGeneralExcel, exportarReporteGeneralPdf
+  openReporteGeneral, exportarReporteGeneralExcel, exportarReporteGeneralPdf,
+  openReporteClasificacion, renderReporteClasificacion, exportarReporteClasificacionExcel
 } from './globals.js';
 
 // Re-export for global access (inline handlers)
@@ -62,6 +63,9 @@ window.exportarReporteExcel = exportarReporteExcel;
 window.openReporteGeneral   = openReporteGeneral;
 window.exportarReporteGeneralExcel = exportarReporteGeneralExcel;
 window.exportarReporteGeneralPdf  = exportarReporteGeneralPdf;
+window.openReporteClasificacion   = openReporteClasificacion;
+window.renderReporteClasificacion = renderReporteClasificacion;
+window.exportarReporteClasificacionExcel = exportarReporteClasificacionExcel;
 
 // API fetch helper
 window.apiFetch = apiFetch;

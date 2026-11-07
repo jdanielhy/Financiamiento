@@ -388,3 +388,42 @@ Marcar como `NO CLASIFICADO` los financiamientos cuyos 3 campos de clasificació
 La excepción ministerial queda **pospuesta**: el usuario la definirá al final, cuando todo esté listo y funcionando. El único indicio en datos es `origen='ESPECIAL'` (342 registros), pero **no** se ejecutará ninguna migración/backfill hasta que el usuario indique el criterio exacto. Se retoma al cierre del proyecto (antes de consolidación).
 
 _(Próximo: FASE 6 — Reportes.)_
+
+---
+
+## FASE 6 — Reportes (integración F2-F4 + reporte de clasificación)
+
+**Alcance aprobado por el usuario:** integrar la clasificación (FASE 4) y el correlativo (FASE 2-3) en los reportes existentes, **y** añadir un reporte nuevo de clasificación (tipo/sub_tipo/programa) para auditar los `NO CLASIFICADO`.
+
+### Qué se hizo
+
+1. **`routes/reportes.py`**
+   - `_resumen_general_data()` ahora devuelve también el bloque **`programas`** (agrupado por `programa` con fallback `'NO ESPECIFICADO'`), además de `totales`/`estados`/`tipos`.
+   - Excel del reporte general (`/reporte/general/excel`) añade la **hoja 4 "Por Programa"** (estilizada).
+   - **Nuevo endpoint `GET /reporte/clasificacion`** y **`GET /reporte/clasificacion/excel`**: agrupan por `(tipo_financiamiento, sub_tipo_financiamiento, programa)` con conteos, beneficiarios, monto total, por cobrar y cuotas pendientes. Usa `GREATEST(0, ...)` (saldos nunca negativos) y `TRIM`+`COALESCE` con fallback `'NO CLASIFICADO'`.
+2. **`templates/index.html`**
+   - Botón **"Reporte Clasificación"** junto al de "Reporte General" en el Dashboard.
+   - Modal **`modal-reporte-clasificacion`**: tarjetas de totales, filtros por tipo y programa, tabla y botón de exportación.
+   - Sección **"Detalle por Programa"** en el modal del reporte general (`rg-tbody-programas`).
+3. **`static/app/globals.js`**
+   - `openReporteGeneral()` renderiza la tabla de programas.
+   - Nuevas funciones **`openReporteClasificacion()`**, `renderReporteClasificacion()` (filtros en vivo) y **`exportarReporteClasificacionExcel()`**.
+4. **`static/app/main.js`** — expone las funciones nuevas en `window` para los handlers inline.
+5. **`tests/test_reportes.py`** (nuevo, 6 tests) — unitarios de la agregación con conexión mockeada; verifican estructura, fallbacks y `GREATEST(0,...)`.
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa | **58 passed** (52 previos + 6 nuevos) |
+| Build esbuild (main.js → temp) | 122.5 KB, EXIT 0 (no se tocó `bundle.js`) |
+| Consulta `/reporte/clasificacion` vs BD real | 16 grupos; 248 con tipo `NO CLASIFICADO` (246 completos + 2 parciales); 4,901 contratos |
+| Consulta `/reporte/general` vs BD real | 8 grupos de programa; `por_cobrar` = 251,661.99 (no negativo) |
+
+### Decisiones tomadas por mi cuenta (reportadas)
+
+1. **Las 2 filas parciales** (programa=`PESCA SUSTENTABLE`, tipo/sub_tipo NULL) aparecen como `NO CLASIFICADO` en el reporte de clasificación (solo el `tipo` y `sub_tipo`), porque efectivamente carecen de clasificación. No se alteran — es el reflejo fiel de la auditoría.
+2. **Filtros del modal de clasificación** por `tipo` y `programa` (no por estado), porque la clasificación no es geográfica.
+3. **Saldos siempre no negativos** con `GREATEST(0, ...)` en las nuevas consultas, consistente con el resto del sistema.
+
+_(Próximo: FASE 7 — Filtros.)_

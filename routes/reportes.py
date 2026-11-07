@@ -206,6 +206,28 @@ def _resumen_general_data(conn):
         ORDER BY monto_total DESC
     """).fetchall()
 
+    # ── Por Programa (FASE 6: refleja 'NO CLASIFICADO' de FASE 4) ──
+    programas = conn.execute("""
+        SELECT COALESCE(NULLIF(TRIM(f.programa),''),'NO ESPECIFICADO') AS programa,
+               COUNT(*) AS total_contratos,
+               COUNT(DISTINCT f.cedula_beneficiario) AS beneficiarios,
+               ROUND(SUM(COALESCE(f.monto_total_usd,0))::numeric,2) AS monto_total,
+               ROUND(COALESCE(SUM(d.por_cobrar),0)::numeric,2) AS por_cobrar,
+               COALESCE(SUM(d.cuotas_pendientes),0) AS cuotas_pendientes
+        FROM financiamientos f
+        LEFT JOIN (
+            SELECT c.financiamiento_id,
+                   ROUND(SUM(GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)))::numeric,2) AS por_cobrar,
+                   COUNT(*) FILTER (WHERE GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)) > 0) AS cuotas_pendientes
+            FROM cuotas c
+            LEFT JOIN (SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                       FROM pagos_detallados GROUP BY cuota_id) sub ON sub.cuota_id=c.id
+            GROUP BY c.financiamiento_id
+        ) d ON d.financiamiento_id = f.id
+        GROUP BY programa
+        ORDER BY monto_total DESC
+    """).fetchall()
+
     # ── Totales generales ──
     totales = conn.execute("""
         SELECT COUNT(*) AS total_contratos,
@@ -235,6 +257,7 @@ def _resumen_general_data(conn):
         'totales': tot,
         'estados': result_estados,
         'tipos': [dict(t) for t in tipos],
+        'programas': [dict(p) for p in programas],
     }
 
 
@@ -285,16 +308,92 @@ def resumen_general_excel():
         'Cuotas Pend.': tp['cuotas_pendientes'],
     } for tp in data['tipos']])
 
+    # Hoja 4: Por Programa (FASE 6 — integra clasificación 'NO CLASIFICADO')
+    programas_df = pd.DataFrame([{
+        'Programa': pr['programa'],
+        'Contratos': pr['total_contratos'], 'Beneficiarios': pr['beneficiarios'],
+        'Monto Total (USD)': float(pr['monto_total']),
+        'Por Cobrar (USD)': float(pr['por_cobrar']),
+        'Cuotas Pend.': pr['cuotas_pendientes'],
+    } for pr in data['programas']])
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine='openpyxl') as writer:
         resumen_df.to_excel(writer, sheet_name='Resumen General', index=False)
         estados_df.to_excel(writer, sheet_name='Por Estado', index=False)
         tipos_df.to_excel(writer, sheet_name='Por Sub Tipo Financiamiento', index=False)
+        programas_df.to_excel(writer, sheet_name='Por Programa', index=False)
         style_ws(writer.book['Resumen General'], "B07800")
         style_ws(writer.book['Por Estado'], "1A3A6E")
         style_ws(writer.book['Por Sub Tipo Financiamiento'], "006644")
+        style_ws(writer.book['Por Programa'], "704214")
     buf.seek(0)
     fname = f'Reporte_General_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+    return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                     as_attachment=True, download_name=fname)
+
+
+def _clasificacion_data(conn):
+    """Reporte de Clasificación (FASE 6): agrupa por tipo/sub_tipo/programa.
+
+    Refleja los 'NO CLASIFICADO' de FASE 4 (246 filas) para su auditoría.
+    """
+    rows = conn.execute("""
+        SELECT COALESCE(NULLIF(TRIM(f.tipo_financiamiento),''),'NO CLASIFICADO') AS tipo,
+               COALESCE(NULLIF(TRIM(f.sub_tipo_financiamiento),''),'NO CLASIFICADO') AS subtipo,
+               COALESCE(NULLIF(TRIM(f.programa),''),'NO CLASIFICADO') AS programa,
+               COUNT(*) AS total_contratos,
+               COUNT(DISTINCT f.cedula_beneficiario) AS beneficiarios,
+               ROUND(SUM(COALESCE(f.monto_total_usd,0))::numeric,2) AS monto_total,
+               ROUND(COALESCE(SUM(d.por_cobrar),0)::numeric,2) AS por_cobrar,
+               COALESCE(SUM(d.cuotas_pendientes),0) AS cuotas_pendientes
+        FROM financiamientos f
+        LEFT JOIN (
+            SELECT c.financiamiento_id,
+                   ROUND(SUM(GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)))::numeric,2) AS por_cobrar,
+                   COUNT(*) FILTER (WHERE GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)) > 0) AS cuotas_pendientes
+            FROM cuotas c
+            LEFT JOIN (SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                       FROM pagos_detallados GROUP BY cuota_id) sub ON sub.cuota_id=c.id
+            GROUP BY c.financiamiento_id
+        ) d ON d.financiamiento_id = f.id
+        GROUP BY tipo, subtipo, programa
+        ORDER BY monto_total DESC, total_contratos DESC
+    """).fetchall()
+    return [dict(r) for r in rows]
+
+
+@reportes_bp.route('/reporte/clasificacion', methods=['GET'])
+@login_required
+def reporte_clasificacion():
+    """Devuelve la distribución de financiamientos por clasificación (tipo/sub_tipo/programa)."""
+    data = _clasificacion_data(get_db())
+    return jsonify({'data': data})
+
+
+@reportes_bp.route('/reporte/clasificacion/excel', methods=['GET'])
+@login_required
+def reporte_clasificacion_excel():
+    """Exporta el reporte de clasificación a Excel."""
+    data = _clasificacion_data(get_db())
+    clasif_df = pd.DataFrame([{
+        'Tipo de Financiamiento': r['tipo'],
+        'Sub Tipo': r['subtipo'],
+        'Programa': r['programa'],
+        'Contratos': r['total_contratos'],
+        'Beneficiarios': r['beneficiarios'],
+        'Monto Total (USD)': float(r['monto_total']),
+        'Por Cobrar (USD)': float(r['por_cobrar']),
+        'Cuotas Pend.': r['cuotas_pendientes'],
+    } for r in data])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
+        clasif_df.to_excel(writer, sheet_name='Clasificacion', index=False)
+        style_ws(writer.book['Clasificacion'], "704214")
+
+    buf.seek(0)
+    fname = f'Reporte_Clasificacion_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
     return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
                      as_attachment=True, download_name=fname)
 

@@ -312,7 +312,10 @@ tbody tr:last-child{border-bottom:none}
   <div class="page active" id="page-dashboard">
     <div class="page-header">
       <div><h2>Dashboard General</h2><p>Resumen ejecutivo del portafolio</p></div>
-      <button class="btn btn-gold" onclick="openReporteGeneral()">📊 Reporte General</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-gold" onclick="openReporteGeneral()">📊 Reporte General</button>
+        <button class="btn" onclick="openReporteClasificacion()">🏷️ Reporte Clasificación</button>
+      </div>
     </div>
     <div class="stats-grid">
       <div class="stat-card"><div class="stat-label">Total Contratos</div><div class="stat-value" id="d-contratos">—</div><div class="stat-sub">registrados</div></div>
@@ -937,9 +940,48 @@ tbody tr:last-child{border-bottom:none}
         <tbody id="rg-tbody-tipos"></tbody></table>
       </div>
 
+      <!-- Tabla por programa (FASE 6) -->
+      <div class="table-card" style="margin-top:22px">
+        <div style="padding:14px 18px;border-bottom:1px solid var(--border);font-weight:600;font-size:13px">🎯 Detalle por Programa</div>
+        <table><thead><tr><th>Programa</th><th>Contratos</th><th>Beneficiarios</th><th>Monto (USD)</th><th>Por Cobrar (USD)</th><th>Cuotas Pend.</th></tr></thead>
+        <tbody id="rg-tbody-programas"></tbody></table>
+      </div>
+
       <div id="rg-acciones" style="margin-top:22px;display:flex;justify-content:flex-end;gap:8px">
         <button class="rep-export-btn" onclick="exportarReporteGeneralPdf()">📄 Exportar PDF</button>
         <button class="rep-export-btn" onclick="exportarReporteGeneralExcel()">⬇ Exportar Excel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL REPORTE CLASIFICACIÓN (FASE 6) ═════════════════ -->
+<div class="modal-overlay" id="modal-reporte-clasificacion">
+  <div class="modal" style="max-width:1100px">
+    <div class="modal-header">
+      <h3>Reporte de Clasificación</h3>
+      <button class="modal-close" onclick="closeModal('modal-reporte-clasificacion')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+        <div class="stat-card"><div class="stat-label">Grupos</div><div class="stat-value" id="rc-grupos">—</div><div class="stat-sub">combinaciones</div></div>
+        <div class="stat-card red"><div class="stat-label">Sin Clasificar</div><div class="stat-value" id="rc-sinclas">—</div><div class="stat-sub">contratos</div></div>
+        <div class="stat-card gold"><div class="stat-label">Monto Financiado</div><div class="stat-value" id="rc-monto">—</div><div class="stat-sub">USD total</div></div>
+        <div class="stat-card"><div class="stat-label">Por Cobrar</div><div class="stat-value" id="rc-porcobrar">—</div><div class="stat-sub">USD pendiente</div></div>
+      </div>
+
+      <div style="margin-top:22px;padding:10px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;font-size:12px;color:var(--text2)">
+        Filtro: <select id="rc-f-tipo" onchange="renderReporteClasificacion()" style="padding:5px 8px;background:var(--navy2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px"><option value="">Todos los tipos</option></select>
+        <select id="rc-f-estado" onchange="renderReporteClasificacion()" style="padding:5px 8px;background:var(--navy2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px;margin-left:6px"><option value="">Todos los estados</option></select>
+      </div>
+
+      <div class="table-card" style="margin-top:16px">
+        <table><thead><tr><th>Tipo</th><th>Sub Tipo</th><th>Programa</th><th>Contratos</th><th>Beneficiarios</th><th>Monto (USD)</th><th>Por Cobrar (USD)</th><th>Cuotas Pend.</th></tr></thead>
+        <tbody id="rc-tbody"></tbody></table>
+      </div>
+
+      <div style="margin-top:22px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="rep-export-btn" onclick="exportarReporteClasificacionExcel()">⬇ Exportar Excel</button>
       </div>
     </div>
   </div>

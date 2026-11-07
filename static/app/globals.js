@@ -685,6 +685,7 @@ export async function openReporteGeneral() {
   document.getElementById('rg-reemb').textContent = '…';
   document.getElementById('rg-tbody-estados').innerHTML = '<tr><td colspan="11" class="loading">Cargando...</td></tr>';
   document.getElementById('rg-tbody-tipos').innerHTML = '<tr><td colspan="6" class="loading">Cargando...</td></tr>';
+  document.getElementById('rg-tbody-programas').innerHTML = '<tr><td colspan="6" class="loading">Cargando...</td></tr>';
   try {
     const r = await apiFetch('/fonpesca/api/reporte/general');
     const d = await r.json();
@@ -701,6 +702,7 @@ export async function openReporteGeneral() {
 
     const estados = d.estados || [];
     const tipos = d.tipos || [];
+    const programas = d.programas || [];
 
     // Tabla detalle por estado
     document.getElementById('rg-tbody-estados').innerHTML = estados.map(e => `
@@ -727,6 +729,17 @@ export async function openReporteGeneral() {
         <td class="mono highlight">$${fmt(tp.monto_total)}</td>
         <td class="mono" style="color:${tp.por_cobrar>0?'var(--red)':'var(--green)'}">$${fmt(tp.por_cobrar)}</td>
         <td class="mono">${tp.cuotas_pendientes||0}</td>
+      </tr>`).join('');
+
+    // Tabla detalle por programa (FASE 6)
+    document.getElementById('rg-tbody-programas').innerHTML = programas.map(pr => `
+      <tr>
+        <td><strong>${escapeHTML(pr.programa)}</strong></td>
+        <td class="mono">${(pr.total_contratos||0).toLocaleString()}</td>
+        <td class="mono">${(pr.beneficiarios||0).toLocaleString()}</td>
+        <td class="mono highlight">$${fmt(pr.monto_total)}</td>
+        <td class="mono" style="color:${pr.por_cobrar>0?'var(--red)':'var(--green)'}">$${fmt(pr.por_cobrar)}</td>
+        <td class="mono">${pr.cuotas_pendientes||0}</td>
       </tr>`).join('');
 
     // Gráficas (Chart.js) — abrir modal ANTES de renderizar para que los canvas tengan tamaño
@@ -966,5 +979,87 @@ export async function exportarReporteGeneralPdf() {
   } catch (e) {
     console.error('[REPORTE GENERAL] Error generando PDF:', e);
     showToast('Error generando PDF', 'error');
+  }
+}
+
+// ═══════════════════ REPORTE DE CLASIFICACIÓN (FASE 6) ═══════════════════
+
+let _rcData = [];
+
+export async function openReporteClasificacion() {
+  openModal('modal-reporte-clasificacion');
+  document.getElementById('rc-grupos').textContent = '…';
+  document.getElementById('rc-sinclas').textContent = '…';
+  document.getElementById('rc-monto').textContent = '…';
+  document.getElementById('rc-porcobrar').textContent = '…';
+  document.getElementById('rc-tbody').innerHTML = '<tr><td colspan="8" class="loading">Cargando...</td></tr>';
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/clasificacion');
+    const d = await r.json();
+    _rcData = d.data || [];
+    _rcFillFilters();
+    renderReporteClasificacion();
+  } catch (e) {
+    console.error('[REPORTE CLASIFICACION] Error:', e);
+    document.getElementById('rc-tbody').innerHTML = '<tr><td colspan="8" style="color:var(--red);text-align:center">Error al cargar</td></tr>';
+  }
+}
+
+function _rcFillFilters() {
+  const tiposSel = document.getElementById('rc-f-tipo');
+  const estadosSel = document.getElementById('rc-f-estado');
+  const tipos = [...new Set(_rcData.map(r => r.tipo))].sort();
+  const estados = [...new Set(_rcData.map(r => r.programa))].sort();
+  tiposSel.innerHTML = '<option value="">Todos los tipos</option>' +
+    tipos.map(t => `<option value="${escapeHTML(t)}">${escapeHTML(t)}</option>`).join('');
+  estadosSel.innerHTML = '<option value="">Todos los estados</option>' +
+    estados.map(e => `<option value="${escapeHTML(e)}">${escapeHTML(e)}</option>`).join('');
+}
+
+export function renderReporteClasificacion() {
+  const fTipo = document.getElementById('rc-f-tipo').value;
+  const fProg = document.getElementById('rc-f-estado').value;
+  const rows = _rcData.filter(r =>
+    (!fTipo || r.tipo === fTipo) && (!fProg || r.programa === fProg));
+
+  const sinClas = rows.filter(r => r.tipo === 'NO CLASIFICADO')
+    .reduce((a, r) => a + (r.total_contratos || 0), 0);
+  const montoTotal = rows.reduce((a, r) => a + (r.monto_total || 0), 0);
+  const porCobrar = rows.reduce((a, r) => a + (r.por_cobrar || 0), 0);
+
+  document.getElementById('rc-grupos').textContent = rows.length.toLocaleString();
+  document.getElementById('rc-sinclas').textContent = sinClas.toLocaleString();
+  document.getElementById('rc-monto').textContent = '$' + fmt(montoTotal);
+  document.getElementById('rc-porcobrar').textContent = '$' + fmt(porCobrar);
+
+  document.getElementById('rc-tbody').innerHTML = rows.map(r => `
+    <tr>
+      <td><strong>${escapeHTML(r.tipo)}</strong></td>
+      <td>${escapeHTML(r.subtipo)}</td>
+      <td>${escapeHTML(r.programa)}</td>
+      <td class="mono">${(r.total_contratos||0).toLocaleString()}</td>
+      <td class="mono">${(r.beneficiarios||0).toLocaleString()}</td>
+      <td class="mono highlight">$${fmt(r.monto_total)}</td>
+      <td class="mono" style="color:${r.por_cobrar>0?'var(--red)':'var(--green)'}">$${fmt(r.por_cobrar)}</td>
+      <td class="mono">${r.cuotas_pendientes||0}</td>
+    </tr>`).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--text2)">Sin resultados</td></tr>';
+}
+
+export async function exportarReporteClasificacionExcel() {
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/clasificacion/excel');
+    if (!r.ok) { showToast('Error al exportar', 'error'); return; }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Reporte_Clasificacion.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('[REPORTE CLASIFICACION] Error exportando:', e);
+    showToast('Error de red al exportar', 'error');
   }
 }
