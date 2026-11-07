@@ -14,10 +14,18 @@ export async function loadFin() {
   const conppa    = document.getElementById('fin-conppa').value;
   const modalidad = document.getElementById('fin-modalidad').value;
   const anio      = document.getElementById('fin-anio').value;
+  const tipoContrato = document.getElementById('fin-tipo-contrato').value;
+  const origen       = document.getElementById('fin-origen').value;
+  const tipoFin      = document.getElementById('fin-tipo-fin').value;
+  const subTipo      = document.getElementById('fin-sub-tipo').value;
+  const programa     = document.getElementById('fin-programa').value;
   const page = state.finPage;
   const url = `/fonpesca/api/financiamientos?q=${encodeURIComponent(q)}&estado=${estado}` +
               `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
-              `&modalidad=${modalidad}&anio=${anio}&page=${page}&per_page=50`;
+              `&modalidad=${modalidad}&anio=${anio}` +
+              `&tipo_contrato=${encodeURIComponent(tipoContrato)}&origen=${encodeURIComponent(origen)}` +
+              `&tipo_financiamiento=${encodeURIComponent(tipoFin)}&sub_tipo_financiamiento=${encodeURIComponent(subTipo)}` +
+              `&programa=${encodeURIComponent(programa)}&page=${page}&per_page=50`;
   const r = await apiFetch(url);
   const d = await r.json();
   state.currentFinanciamientos = d.data || [];
@@ -41,6 +49,32 @@ export async function loadFin() {
     </tr>`).join('');
   document.getElementById('fin-info').textContent = `${d.total.toLocaleString()} contratos`;
   renderPag('fin-pag', page, Math.ceil(d.total / 50), p => { state.finPage = p; loadFin(); });
+}
+
+export async function loadFinFiltros() {
+  /* Pobla los selects de clasificación/dominio (FASE 7) desde valores distintos reales. */
+  try {
+    const r = await apiFetch('/fonpesca/api/financiamientos/filtros');
+    const d = await r.json();
+    const fill = (id, values, label) => {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      sel.innerHTML = `<option value="">${label}</option>` +
+        values.map(v => `<option value="${escapeHTML(v)}">${escapeHTML(v)}</option>`).join('');
+    };
+    fill('fin-tipo-contrato', d.tipos_contrato || [], 'Tipo Contrato');
+    fill('fin-origen',        d.origenes || [], 'Origen');
+    fill('fin-tipo-fin',      d.tipos_financiamiento || [], 'Tipo Financiamiento');
+    fill('fin-sub-tipo',      d.sub_tipos_financiamiento || [], 'Sub Tipo');
+    fill('fin-programa',      d.programas || [], 'Programa');
+    // Recuperación y Motores comparten origen/programa
+    fill('rec-origen',   d.origenes || [], 'Origen');
+    fill('rec-programa', d.programas || [], 'Programa');
+    fill('mot-origen',   d.origenes || [], 'Origen');
+    fill('mot-programa', d.programas || [], 'Programa');
+  } catch (e) {
+    console.error('[FILTROS] Error cargando valores:', e);
+  }
 }
 
 export async function showDetail(id) {
@@ -170,3 +204,4 @@ export async function showDetail(id) {
 // Make globally available
 window.loadFin = loadFin;
 window.showDetail = showDetail;
+window.loadFinFiltros = loadFinFiltros;

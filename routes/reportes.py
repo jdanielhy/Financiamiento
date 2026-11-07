@@ -931,11 +931,14 @@ def exportar_recuperacion():
     motores = request.args.get('motores', '') in ('1', 'true', 'True')
     fecha_desde = request.args.get('fecha_desde', '')
     fecha_hasta = request.args.get('fecha_hasta', '')
+    origen = request.args.get('origen', '')
+    programa = request.args.get('programa', '')
+    tipo_financ = request.args.get('tipo_financiamiento', '')
 
-    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota, fecha_desde, fecha_hasta)
+    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota, fecha_desde, fecha_hasta, origen, programa, tipo_financ)
     
     # Resumen SQL usa la misma lógica pero sin filtro estado_cuota para totales globales
-    resumen_sql, params2 = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, None, fecha_desde, fecha_hasta)
+    resumen_sql, params2 = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, None, fecha_desde, fecha_hasta, origen, programa, tipo_financ)
     resumen_sql = f"""
         SELECT estado                                              AS "Estado",
                COUNT(DISTINCT cedula_beneficiario)                AS "Beneficiarios",

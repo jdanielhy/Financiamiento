@@ -58,6 +58,11 @@ def get_financiamientos():
     conppa    = request.args.get('conppa', '')
     modalidad = request.args.get('modalidad', '')
     anio      = request.args.get('anio', '')
+    tipo_contrato     = request.args.get('tipo_contrato', '')
+    origen            = request.args.get('origen', '')
+    tipo_financ       = request.args.get('tipo_financiamiento', '')
+    sub_tipo_financ   = request.args.get('sub_tipo_financiamiento', '')
+    programa          = request.args.get('programa', '')
     page      = int(request.args.get('page', 1))
     per_page  = int(request.args.get('per_page', 50))
     offset    = (page - 1) * per_page
@@ -73,6 +78,11 @@ def get_financiamientos():
     if conppa:    filters.append("conppa LIKE %s");    params.append(f'%{conppa}%')
     if modalidad: filters.append("modalidad=%s");      params.append(modalidad)
     if anio:      filters.append("anio=%s");           params.append(anio)
+    if tipo_contrato:   filters.append("tipo_contrato=%s");         params.append(tipo_contrato)
+    if origen:          filters.append("origen=%s");                params.append(origen)
+    if tipo_financ:     filters.append("tipo_financiamiento=%s");   params.append(tipo_financ)
+    if sub_tipo_financ: filters.append("sub_tipo_financiamiento=%s"); params.append(sub_tipo_financ)
+    if programa:        filters.append("programa=%s");              params.append(programa)
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
     total = conn.execute(
         f"SELECT COUNT(*) FROM financiamientos {where}", params
@@ -83,6 +93,26 @@ def get_financiamientos():
         params + [per_page, offset]
     ).fetchall()
     return jsonify({'total': total, 'data': [dict(r) for r in rows]})
+
+
+@financiamientos_bp.route('/filtros', methods=['GET'])
+@login_required
+def get_financiamientos_filtros():
+    """Valores distintos para poblar los filtros de clasificación/dominio (FASE 7)."""
+    conn = get_db()
+    def distinct(column):
+        rows = conn.execute(
+            f"SELECT DISTINCT {column} AS v FROM financiamientos "
+            f"WHERE {column} IS NOT NULL AND TRIM({column}) <> '' ORDER BY 1"
+        ).fetchall()
+        return [r['v'] for r in rows]
+    return jsonify({
+        'tipos_contrato': distinct('tipo_contrato'),
+        'origenes': distinct('origen'),
+        'tipos_financiamiento': distinct('tipo_financiamiento'),
+        'sub_tipos_financiamiento': distinct('sub_tipo_financiamiento'),
+        'programas': distinct('programa'),
+    })
 
 @financiamientos_bp.route('/correlativo', methods=['GET'])
 @login_required

@@ -63,3 +63,47 @@ def test_build_rec_query_motores_filter():
     """Test motores filter applies ILIKE"""
     query, params = build_rec_query(estado=None, municipio=None, conppa=None, q=None, motores=True)
     assert 'MOTOR' in query.upper()
+
+
+def test_build_rec_query_origen_filter():
+    """FASE 7: filtro origen -> f.origen=%s con parámetro."""
+    query, params = build_rec_query(estado=None, municipio=None, conppa=None, q=None, origen='ORDINARIO')
+    assert 'f.origen=%s' in query
+    assert 'ORDINARIO' in params
+
+
+def test_build_rec_query_programa_filter():
+    """FASE 7: filtro programa -> f.programa=%s con parámetro."""
+    query, params = build_rec_query(estado=None, municipio=None, conppa=None, q=None, programa='FONPESCA')
+    assert 'f.programa=%s' in query
+    assert 'FONPESCA' in params
+
+
+def test_build_rec_query_tipo_financ_filter():
+    """FASE 7: filtro tipo_financiamiento -> f.tipo_financiamiento=%s con parámetro."""
+    query, params = build_rec_query(estado=None, municipio=None, conppa=None, q=None, tipo_financ='REFINANCIAMIENTO')
+    assert 'f.tipo_financiamiento=%s' in query
+    assert 'REFINANCIAMIENTO' in params
+
+
+def test_build_rec_query_new_filters_combined():
+    """FASE 7: origen + programa + tipo_financ combinados con filtros existentes."""
+    query, params = build_rec_query(
+        estado='MIRANDA', municipio='Sucre', conppa=None, q='Juan',
+        origen='TIENDA PESQUERA', programa='PROGRAMA A', tipo_financ='REEMBOLSABLE'
+    )
+    assert 'f.origen=%s' in query
+    assert 'f.programa=%s' in query
+    assert 'f.tipo_financiamiento=%s' in query
+    assert 'TIENDA PESQUERA' in params
+    assert 'PROGRAMA A' in params
+    assert 'REEMBOLSABLE' in params
+
+
+def test_build_rec_query_new_filters_sql_injection_prevention():
+    """FASE 7: los filtros nuevos se parametrizan, nunca van en crudo al SQL."""
+    malicious = "'; DROP TABLE financiamientos; --"
+    query, params = build_rec_query(estado=None, municipio=None, conppa=None, q=None,
+                                    origen=malicious, programa=malicious, tipo_financ=malicious)
+    assert 'DROP TABLE' not in query
+    assert malicious in params

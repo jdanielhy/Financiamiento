@@ -20,7 +20,7 @@ def calculate_deuda_total(cuotas):
     return {fid: round(d, 2) for fid, d in deuda.items()}
 
 
-def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None, motores=False, estado_cuota=None, fecha_desde=None, fecha_hasta=None):
+def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None, motores=False, estado_cuota=None, fecha_desde=None, fecha_hasta=None, origen=None, programa=None, tipo_financ=None):
     """Construye la subconsulta de recuperación (cuotas + financiamientos + pagos)."""
     bs_col = 'monto_bs_abonado'
     filters, params = [], []
@@ -39,6 +39,15 @@ def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None,
             "OR c.numero_contrato LIKE %s)"
         )
         params += [f'%{q}%', f'%{q}%', f'%{q}%']
+    if origen:
+        filters.append("f.origen=%s")
+        params.append(origen)
+    if programa:
+        filters.append("f.programa=%s")
+        params.append(programa)
+    if tipo_financ:
+        filters.append("f.tipo_financiamiento=%s")
+        params.append(tipo_financ)
     if fecha_desde and fecha_hasta:
         filters.append("c.id IN (SELECT cuota_id FROM pagos_detallados WHERE fecha_pago >= %s AND fecha_pago < (%s::date + 1)::text)")
         params += [fecha_desde, fecha_hasta]

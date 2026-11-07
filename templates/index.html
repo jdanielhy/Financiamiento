@@ -350,6 +350,11 @@ tbody tr:last-child{border-bottom:none}
         <select class="filter" id="fin-modalidad" onchange="setFinPage();loadFin()">
           <option value="">Modalidad</option><option>REEMBOLSABLE</option><option>NO REEMBOLSABLE</option><option>DONACIÓN</option>
         </select>
+        <select class="filter" id="fin-tipo-contrato" onchange="setFinPage();loadFin()"><option value="">Tipo Contrato</option></select>
+        <select class="filter" id="fin-origen" onchange="setFinPage();loadFin()"><option value="">Origen</option></select>
+        <select class="filter" id="fin-tipo-fin" onchange="setFinPage();loadFin()"><option value="">Tipo Financiamiento</option></select>
+        <select class="filter" id="fin-sub-tipo" onchange="setFinPage();loadFin()"><option value="">Sub Tipo</option></select>
+        <select class="filter" id="fin-programa" onchange="setFinPage();loadFin()"><option value="">Programa</option></select>
         <select class="filter" id="fin-anio" onchange="setFinPage();loadFin()"><option value="">Año</option></select>
       </div>
       <table><thead><tr><th>N° Contrato</th><th>Beneficiario</th><th>Estado</th><th>Municipio</th><th>CONPPA</th><th>Modalidad</th><th>Monto (USD)</th><th>Serial</th><th>Año</th></tr></thead>
@@ -375,6 +380,8 @@ tbody tr:last-child{border-bottom:none}
         <select class="filter" id="rec-estado" onchange="loadRecMunicipios();loadRec()"><option value="">Todos los estados</option></select>
         <select class="filter" id="rec-municipio" onchange="loadRecConppas();loadRec()"><option value="">Municipio</option></select>
         <select class="filter" id="rec-conppa" onchange="loadRec()"><option value="">CONPPA</option></select>
+        <select class="filter" id="rec-origen" onchange="loadRec()"><option value="">Origen</option></select>
+        <select class="filter" id="rec-programa" onchange="loadRec()"><option value="">Programa</option></select>
         <select class="filter" id="rec-estado-cuota" onchange="loadRec()">
           <option value="">Todos los estados</option>
           <option value="Pendiente">Pendiente</option>
@@ -423,6 +430,8 @@ tbody tr:last-child{border-bottom:none}
         <select class="filter" id="mot-estado" onchange="loadMotMunicipios();loadMot()"><option value="">Todos los estados</option></select>
         <select class="filter" id="mot-municipio" onchange="loadMotConppas();loadMot()"><option value="">Municipio</option></select>
         <select class="filter" id="mot-conppa" onchange="loadMot()"><option value="">CONPPA</option></select>
+        <select class="filter" id="mot-origen" onchange="loadMot()"><option value="">Origen</option></select>
+        <select class="filter" id="mot-programa" onchange="loadMot()"><option value="">Programa</option></select>
         <select class="filter" id="mot-estado-cuota" onchange="loadMot()">
           <option value="">Todos los estados</option>
           <option value="Pendiente">Pendiente</option>

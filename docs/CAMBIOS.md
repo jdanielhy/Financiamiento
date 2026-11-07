@@ -427,3 +427,48 @@ _(Próximo: FASE 6 — Reportes.)_
 3. **Saldos siempre no negativos** con `GREATEST(0, ...)` en las nuevas consultas, consistente con el resto del sistema.
 
 _(Próximo: FASE 7 — Filtros.)_
+
+---
+
+## FASE 7 — Filtros (clasificación y dominio en listados)
+
+**Alcance delegado por el usuario** ("como creas mejor, procede"): añadir los filtros de clasificación (FASE 4) y dominio a las listas de Financiamientos, Recuperación y Motores, de forma que se pueda auditar y segmentar sin salir de la vista.
+
+### Qué se hizo
+
+1. **`routes/financiamientos.py`**
+   - El listado `GET /financiamientos` acepta **5 filtros nuevos**: `tipo_contrato`, `origen`, `tipo_financiamiento`, `sub_tipo_financiamiento`, `programa` (todos parametrizados con `%s`, sin concatenación).
+   - **Nuevo endpoint `GET /financiamientos/filtros`**: devuelve los **valores distintos no vacíos** de esos 5 campos (via `SELECT DISTINCT` + `TRIM <> ''`), para poblar los `<select>` del frontend sin valores huérfanos.
+2. **`db/queries.py`** — `build_rec_query()` acepta `origen`, `programa` y `tipo_financiamiento` (filtros `f.origen=%s`, `f.programa=%s`, `f.tipo_financiamiento=%s`, parametrizados).
+3. **`routes/pagos.py`** y **`routes/reportes.py`** — los llamadores de `build_rec_query()` leen `origen`/`programa`/`tipo_financiamiento` de `request.args` y los propagan (Recuperación y Motores).
+4. **`templates/index.html`**
+   - Barra de Financiamientos: selects **Tipo Contrato, Origen, Tipo Financiamiento, Sub Tipo, Programa** (además de Modalidad/Año existentes).
+   - Barras de Recuperación y Motores: selects **Origen** y **Programa**.
+5. **`static/app/pages/financiamientos.js`**
+   - `loadFin()` envía los 5 filtros nuevos a `/financiamientos`.
+   - **`loadFinFiltros()`** (nueva): consume `/financiamientos/filtros` y rellena los 5 selects de Financiamientos + los 2 de Recuperación + los 2 de Motores (comparten valores de origen/programa).
+6. **`static/app/pages/recuperacion.js`** — `getRecParams()`/`loadRec()`/`exportarRecuperacion()` incluyen `origen` y `programa`.
+7. **`static/app/pages/motores.js`** — `getMotParams()`/`loadMot()`/`exportarMotores()` incluyen `origen` y `programa`.
+8. **`static/app/main.js`** — `init()` llama a `loadFinFiltros()` tras cargar el dashboard.
+9. **`tests/test_build_rec_query.py`** — **+5 tests** (origen, programa, tipo_financ, combinación con filtros existentes, inyección SQL parametrizada).
+10. **`tests/test_filtros.py`** (nuevo) — **9 tests de integración** contra la BD real: estructura/valores/no duplicados de `/filtros`, listado filtrado por origen/tipo_contrato/programa, listado sin filtros, y `/cuotas/pendientes` filtrado por origen/programa (Recuperación y Motores). Los tests de cuotas eligen **dinámicamente** un valor con filas para no ser vacíos.
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa | **73 passed** (58 previos + 5 build_rec + 9 filtros + 1 motores) |
+| Build esbuild (main.js → temp) | 125.0 KB, EXIT 0 (no se tocó `bundle.js`) |
+| `GET /financiamientos/filtros` vs BD real | 200; 7 orígenes, 8 programas, 8 sub_tipos, 7 tipos_contrato, 3 tipos_financiamiento; `NO CLASIFICADO` presente en programas/sub_tipos/tipos_financ |
+| `GET /financiamientos?origen=ABONOS` | total=215 (coincide con el conteo real de ABONOS); todas las filas con `origen=ABONOS` |
+| `GET /cuotas/pendientes` filtrado | ORDINARIO 4,047 / ABONOS 34 / TIENDA PESQUERA 85 / RENOV 31 (no-motores); ORDINARIO 485 y PESCA SUSTENTABLE 485 (motores) — subconjunto del universo completo |
+
+### Decisiones tomadas por mi cuenta (reportadas)
+
+1. **`tipo_contrato` NO es un campo de clasificación** — guarda `COLECTIVO`/`INDIVIDUAL`/`GRUPO SOLIDARIO`/`REEMBOLSABLE`/etc. El fallback `NO CLASIFICADO` de FASE 4 vive en `tipo_financiamiento`, `sub_tipo_financiamiento` y `programa`. Por eso se añadió `tipo_contrato` como filtro de **dominio** (no de clasificación), y los tests lo distinguen.
+2. **Los selects de Recuperación/Motores comparten** los valores de `origen`/`programa` con Financiamientos (misma fuente `/filtros`), evitando una llamada extra y duplicación.
+3. **Filtros combinables** con los existentes (estado, municipio, CONPPA, modalidad, año, búsqueda) — todos `AND` en el `WHERE`.
+4. **`/cuotas/pendientes` no proyecta `origen`/`programa`** en el `SELECT` (solo los filtra en `WHERE`); el cambio es mínimo y no altera la forma de la respuesta, por lo que el frontend de Recuperación/Motores no requiere cambios de renderizado.
+5. **Los tests de integración eligen dinámicamente** un valor de filtro con ≥1 fila (no el primero alfabético), para que no sean vacíos y verifiquen la restricción real del subconjunto.
+
+_(Próximo: FASE 5 — Excepción ministerial, pospuesta y definida por el usuario; luego FASE 8 — Reportes/recibos/mail-merge pendientes.)_

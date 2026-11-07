@@ -225,6 +225,13 @@ async function init() {
     } else {
       await loadDashboard();
     }
+    // Poblar filtros de clasificación/dominio (FASE 7)
+    try {
+      const finMod = await loadPageModule('financiamientos');
+      await finMod.loadFinFiltros?.();
+    } catch (fe) {
+      console.error('Filtros load error:', fe);
+    }
   } catch (e) {
     console.error('Dashboard load error:', e);
   }

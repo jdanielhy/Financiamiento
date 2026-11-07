@@ -14,16 +14,19 @@ export function getRecParams() {
     conppa:      document.getElementById('rec-conppa').value,
     estadoCuota: document.getElementById('rec-estado-cuota')?.value || '',
     mesPago:     document.getElementById('rec-mes')?.value || '',
-    anioPago:    document.getElementById('rec-anio')?.value || ''
+    anioPago:    document.getElementById('rec-anio')?.value || '',
+    origen:      document.getElementById('rec-origen')?.value || '',
+    programa:    document.getElementById('rec-programa')?.value || ''
   };
 }
 
 export async function loadRec() {
-  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago} = getRecParams();
+  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago, origen, programa} = getRecParams();
   const r = await apiFetch(
     `/fonpesca/api/cuotas/pendientes?q=${encodeURIComponent(q)}&estado=${estado}` +
     `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
-    `&estado_cuota=${encodeURIComponent(estadoCuota)}&mes_pago=${mesPago}&anio_pago=${anioPago}`
+    `&estado_cuota=${encodeURIComponent(estadoCuota)}&mes_pago=${mesPago}&anio_pago=${anioPago}` +
+    `&origen=${encodeURIComponent(origen)}&programa=${encodeURIComponent(programa)}`
   );
   const d = await r.json();
   state.currentRecuperacion = d;
@@ -91,12 +94,13 @@ export async function loadRec() {
 }
 
 export function exportarRecuperacion() {
-  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago} = getRecParams();
+  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago, origen, programa} = getRecParams();
   window.location.href =
     `/fonpesca/api/exportar/recuperacion?q=${encodeURIComponent(q)}&estado=${encodeURIComponent(estado)}` +
     `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
     `&estado_cuota=${encodeURIComponent(estadoCuota)}` +
-    `&mes_pago=${mesPago}&anio_pago=${anioPago}`;
+    `&mes_pago=${mesPago}&anio_pago=${anioPago}` +
+    `&origen=${encodeURIComponent(origen)}&programa=${encodeURIComponent(programa)}`;
 }
 
 window.loadRec = loadRec;

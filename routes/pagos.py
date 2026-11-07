@@ -90,8 +90,11 @@ def cuotas_pendientes():
     motores      = request.args.get('motores', 'false').lower() == 'true'
     fecha_desde  = request.args.get('fecha_desde', '')
     fecha_hasta  = request.args.get('fecha_hasta', '')
+    origen       = request.args.get('origen', '')
+    programa     = request.args.get('programa', '')
+    tipo_financ  = request.args.get('tipo_financiamiento', '')
 
-    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota, fecha_desde, fecha_hasta)
+    sql, params = build_rec_query(estado, municipio, conppa, q, mes_pago, anio_pago, motores, estado_cuota, fecha_desde, fecha_hasta, origen, programa, tipo_financ)
     conn = get_db()
     rows = conn.execute(sql, params).fetchall()
     data = [dict(r) for r in rows]

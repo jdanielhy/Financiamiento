@@ -13,17 +13,20 @@ export function getMotParams() {
     conppa:      document.getElementById('mot-conppa')?.value || '',
     estadoCuota: document.getElementById('mot-estado-cuota')?.value || '',
     mesPago:     document.getElementById('mot-mes')?.value || '',
-    anioPago:    document.getElementById('mot-anio')?.value || ''
+    anioPago:    document.getElementById('mot-anio')?.value || '',
+    origen:      document.getElementById('mot-origen')?.value || '',
+    programa:    document.getElementById('mot-programa')?.value || ''
   };
 }
 
 export async function loadMot() {
   try {
-    const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago} = getMotParams();
+    const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago, origen, programa} = getMotParams();
     const r = await apiFetch(
       `/fonpesca/api/cuotas/pendientes?q=${encodeURIComponent(q)}&estado=${estado}` +
       `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
-      `&estado_cuota=${encodeURIComponent(estadoCuota)}&mes_pago=${mesPago}&anio_pago=${anioPago}&motores=true`
+      `&estado_cuota=${encodeURIComponent(estadoCuota)}&mes_pago=${mesPago}&anio_pago=${anioPago}&motores=true` +
+      `&origen=${encodeURIComponent(origen)}&programa=${encodeURIComponent(programa)}`
     );
     if (!r.ok) throw new Error('Error en la respuesta del servidor');
     const d = await r.json();
@@ -88,12 +91,13 @@ export async function loadMot() {
 }
 
 export function exportarMotores() {
-  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago} = getMotParams();
+  const {q, estado, municipio, conppa, estadoCuota, mesPago, anioPago, origen, programa} = getMotParams();
   window.location.href =
     `/fonpesca/api/exportar/recuperacion?q=${encodeURIComponent(q)}&estado=${encodeURIComponent(estado)}` +
     `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
     `&estado_cuota=${encodeURIComponent(estadoCuota)}` +
-    `&mes_pago=${mesPago}&anio_pago=${anioPago}&motores=true`;
+    `&mes_pago=${mesPago}&anio_pago=${anioPago}&motores=true` +
+    `&origen=${encodeURIComponent(origen)}&programa=${encodeURIComponent(programa)}`;
 }
 
 window.loadMot = loadMot;
