@@ -130,6 +130,23 @@ class TestEndpointsFiltros:
         assert data["total"] > 0
         assert len(data["data"]) <= 5
 
+    def test_listado_filtra_excepcion_ministerial(self, client):
+        # FASE 5: excepción ministerial = origen 'ESPECIAL' (flag derivado).
+        r = client.get("/fonpesca/api/financiamientos?excepcion_ministerial=true&per_page=200")
+        data = r.get_json()
+        assert data["total"] > 0, "La BD debe tener al menos una excepción ministerial (origen ESPECIAL)"
+        for row in data["data"]:
+            assert row.get("origen") == "ESPECIAL"
+            assert row.get("es_excepcion_ministerial") is True
+
+    def test_listado_no_excepcion_ministerial(self, client):
+        r = client.get("/fonpesca/api/financiamientos?excepcion_ministerial=false&per_page=200")
+        data = r.get_json()
+        assert data["total"] > 0
+        for row in data["data"]:
+            assert row.get("origen") != "ESPECIAL"
+            assert row.get("es_excepcion_ministerial") is False
+
     @staticmethod
     def _first_nonempty(client, field, values, motores):
         """Primer valor de filtro con al menos una fila en recuperación."""

@@ -5,7 +5,7 @@ from flask import Blueprint, request, jsonify, send_file, current_app
 from db.connection import get_db
 from utils.security import login_required, require_perm, log_action
 from utils.excel_utils import style_ws
-from db.queries import build_rec_query
+from db.queries import build_rec_query, build_consolidado_query
 from services.finiquito_service import generar_finiquito_docx
 
 reportes_bp = Blueprint('reportes', __name__)
@@ -253,11 +253,35 @@ def _resumen_general_data(conn):
 
     result_estados = estados
 
+    # ── Excepción Ministerial (FASE 5): interpretada como origen='ESPECIAL' ──
+    exc = conn.execute("""
+        SELECT COUNT(*) AS total_contratos,
+               ROUND(SUM(COALESCE(monto_total_usd,0))::numeric,2) AS monto_total
+        FROM financiamientos
+        WHERE origen='ESPECIAL'
+    """).fetchone()
+    exc_pend = conn.execute("""
+        SELECT ROUND(SUM(GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)))::numeric,2) AS por_cobrar,
+               COUNT(*) FILTER (WHERE GREATEST(0, COALESCE(c.monto_cuota,0) - COALESCE(sub.abonado,0)) > 0) AS cuotas_pendientes
+        FROM cuotas c
+        JOIN financiamientos f ON c.financiamiento_id=f.id
+        LEFT JOIN (SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                   FROM pagos_detallados GROUP BY cuota_id) sub ON sub.cuota_id=c.id
+        WHERE f.origen='ESPECIAL'
+    """).fetchone()
+    exc_data = {
+        'total_contratos': int(exc.get('total_contratos') or 0),
+        'monto_total': float(exc.get('monto_total') or 0),
+        'por_cobrar': float(exc_pend.get('por_cobrar') or 0),
+        'cuotas_pendientes': int(exc_pend.get('cuotas_pendientes') or 0),
+    }
+
     return {
         'totales': tot,
         'estados': result_estados,
         'tipos': [dict(t) for t in tipos],
         'programas': [dict(p) for p in programas],
+        'excepcion_ministerial': exc_data,
     }
 
 
@@ -1052,3 +1076,163 @@ def generar_finiquito(fid):
     buf.seek(0)
     log_action('EXPORTAR_FINIQUITO', f'Contrato: {f.get("numero_contrato")}', 'abonos_read')
     return send_file(buf, mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document', as_attachment=True, download_name=f'Finiquito_Solvencia_{f.get("cedula_beneficiario")}.docx')
+
+
+@reportes_bp.route('/reporte/mailmerge', methods=['POST'])
+@login_required
+def reporte_mailmerge():
+    """Genera un DOCX combinado (mail-merge) para varios financiamientos.
+
+    FASE 9: cuerpo JSON con UNA de estas opciones:
+      - {'financiamiento_ids': [1,2,3]} → usa esos financiamientos.
+      - {'estado': ..., 'programa': ..., 'origen': ..., 'q': ...,
+         'excepcion_ministerial': 'true'|'false', 'limite': N} → selecciona
+         por filtros (límite por defecto 500) para evitar documentos enormes.
+    """
+    from services.mailmerge_service import generar_mailmerge_docx
+
+    d = request.get_json(silent=True) or {}
+    conn = get_db()
+
+    ids = d.get('financiamiento_ids') or []
+    if 'financiamiento_ids' in d:
+        if not isinstance(ids, list) or not ids:
+            return jsonify({'error': 'Se requiere financiamiento_ids (lista no vacía)'}), 400
+        ids_int = []
+        for i in ids:
+            try:
+                ids_int.append(int(i))
+            except (TypeError, ValueError):
+                return jsonify({'error': f'ID inválido: {i}'}), 400
+        if not ids_int:
+            return jsonify({'error': 'financiamiento_ids vacío'}), 400
+        placeholders = ', '.join(['%s'] * len(ids_int))
+        rows = conn.execute(
+            f"SELECT * FROM financiamientos WHERE id IN ({placeholders}) ORDER BY id",
+            ids_int
+        ).fetchall()
+    else:
+        # Selección por filtros (como el listado de financiamientos).
+        exc_min = d.get('excepcion_ministerial', '')
+        limite = int(d.get('limite', 500) or 500)
+        if limite <= 0 or limite > 5000:
+            limite = 500
+        filters, params = [], []
+        if d.get('estado'):
+            filters.append("estado=%s"); params.append(d['estado'])
+        if d.get('programa'):
+            filters.append("programa=%s"); params.append(d['programa'])
+        if d.get('origen'):
+            filters.append("origen=%s"); params.append(d['origen'])
+        if d.get('q'):
+            filters.append(
+                "(nombre_beneficiario LIKE %s OR numero_contrato LIKE %s OR cedula_beneficiario LIKE %s)"
+            )
+            params += [f'%{d["q"]}%', f'%{d["q"]}%', f'%{d["q"]}%']
+        if exc_min in ('true', 'false'):
+            filters.append("(origen = 'ESPECIAL') = %s")
+            params.append(exc_min == 'true')
+        where = ("WHERE " + " AND ".join(filters)) if filters else ""
+        rows = conn.execute(
+            f"SELECT * FROM financiamientos {where} ORDER BY id LIMIT %s",
+            params + [limite]
+        ).fetchall()
+        if not rows:
+            return jsonify({'error': 'No hay financiamientos con esos filtros'}), 404
+
+    if not rows:
+        return jsonify({'error': 'No hay financiamientos con esos IDs'}), 404
+
+    registros = [dict(r) for r in rows]
+    try:
+        docx_bytes = generar_mailmerge_docx(registros, app_root_path=current_app.root_path)
+    except Exception as e:
+        logger.error("reporte_mailmerge: %s", e)
+        return jsonify({'error': 'Error generando mail-merge'}), 500
+
+    log_action('EXPORTAR_MAILMERGE', f'{len(registros)} contratos', 'abonos_read')
+    buf = io.BytesIO(docx_bytes)
+    buf.seek(0)
+    return send_file(
+        buf,
+        mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        as_attachment=True,
+        download_name='MAIL_MERGE_FONPESCA.docx'
+    )
+
+
+def _consolidado_rows(conn, estado='', fuente='', programa='', q=''):
+    """Ejecuta build_consolidado_query y normaliza los montos a float."""
+    sql, params = build_consolidado_query(estado, fuente, programa, q)
+    rows = conn.execute(sql, params).fetchall()
+    data = []
+    for r in rows:
+        d = dict(r)
+        for k in ('monto_financiado_usd', 'total_abonado_usd', 'deuda_total_usd'):
+            d[k] = float(d.get(k) or 0)
+        data.append(d)
+    return data
+
+
+@reportes_bp.route('/reporte/consolidado', methods=['GET'])
+@login_required
+def reporte_consolidado():
+    """Reporte unificado de las 3 fuentes de recuperación (FASE 10)."""
+    estado = request.args.get('estado', '')
+    fuente = request.args.get('fuente', '')
+    programa = request.args.get('programa', '')
+    q = request.args.get('q', '')
+    data = _consolidado_rows(get_db(), estado, fuente, programa, q)
+
+    total_financiado = sum(float(r['monto_financiado_usd']) for r in data)
+    total_abonado = sum(float(r['total_abonado_usd']) for r in data)
+    total_deuda = sum(float(r['deuda_total_usd']) for r in data)
+
+    return jsonify({
+        'data': data,
+        'resumen': {
+            'total_financiado': round(total_financiado, 2),
+            'total_abonado': round(total_abonado, 2),
+            'total_deuda': round(total_deuda, 2),
+        },
+    })
+
+
+@reportes_bp.route('/reporte/consolidado/excel', methods=['GET'])
+@login_required
+def reporte_consolidado_excel():
+    """Exporta el reporte consolidado de las 3 fuentes a Excel."""
+    estado = request.args.get('estado', '')
+    fuente = request.args.get('fuente', '')
+    programa = request.args.get('programa', '')
+    q = request.args.get('q', '')
+    data = _consolidado_rows(get_db(), estado, fuente, programa, q)
+
+    df = pd.DataFrame([{
+        'Fuente': r['fuente'],
+        'Contrato': r['numero_contrato'],
+        'Beneficiario': r['beneficiario'],
+        'Cedula': r['cedula'],
+        'Estado': r['estado'],
+        'CONPPA': r['conppa'],
+        'Anio': r['anio'],
+        'Monto Financiado (USD)': r['monto_financiado_usd'],
+        'Total Abonado (USD)': r['total_abonado_usd'],
+        'Deuda Total (USD)': r['deuda_total_usd'],
+        'Programa': r['programa'],
+    } for r in data])
+
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
+        df.to_excel(writer, sheet_name='Consolidado', index=False)
+        style_ws(writer.book['Consolidado'], "704214")
+
+    buf.seek(0)
+    fname = f'Reporte_Consolidado_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
+    log_action('EXPORTAR_CONSOLIDADO', f'{len(data)} registros', 'abonos_read')
+    return send_file(
+        buf,
+        mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        as_attachment=True,
+        download_name=fname,
+    )

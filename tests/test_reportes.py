@@ -89,6 +89,7 @@ class TestResumenGeneralProgramas:
     def _make_full_conn(self):
         # orden de llamadas en _resumen_general_data:
         # 0=estados_raw, 1=pend, 2=tipos, 3=programas, 4=totales(fetchone), 5=gen_sexo(fetchone)
+        # 6=exc(fetchone), 7=exc_pend(fetchone)  [FASE 5]
         return _conn_sequential([
             ([_row(estado='FALCON', total_contratos=5, beneficiarios=4,
                    hombres=3, mujeres=1, reembolsables=2, no_reembolsables=2,
@@ -102,6 +103,8 @@ class TestResumenGeneralProgramas:
                    cuotas_pendientes=3)], {}),
             ([], _row(total_contratos=5, beneficiarios=4, monto_total=3000.0)),
             ([], _row(hombres=3, mujeres=1)),
+            ([], _row(total_contratos=2, monto_total=1200.0)),
+            ([], _row(por_cobrar=200.0, cuotas_pendientes=2)),
         ])
 
     def test_incluye_programas(self):
@@ -124,3 +127,21 @@ class TestResumenGeneralProgramas:
         data = _resumen_general_data(conn)
         assert data['totales']['por_cobrar'] == 500.0
         assert data['totales']['por_cobrar'] >= 0
+
+    def test_incluye_excepcion_ministerial(self):
+        conn = self._make_full_conn()
+        data = _resumen_general_data(conn)
+        assert 'excepcion_ministerial' in data
+        exc = data['excepcion_ministerial']
+        assert exc['total_contratos'] == 2
+        assert exc['monto_total'] == 1200.0
+        assert exc['por_cobrar'] == 200.0
+        assert exc['cuotas_pendientes'] == 2
+        assert exc['por_cobrar'] >= 0
+
+    def test_sql_excepcion_ministerial_filtra_especial(self):
+        conn = self._make_full_conn()
+        _resumen_general_data(conn)
+        # La 7a llamada (indice 6) es la consulta de excepción ministerial
+        exc_sql = conn._sql_calls[6]
+        assert "origen='ESPECIAL'" in exc_sql

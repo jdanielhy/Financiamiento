@@ -70,8 +70,11 @@ export async function showRecDetalle(financiamientoId, cuotaId) {
                 <td class="mono" style="color:var(--green)">$${fmt(p.monto_usd_abonado)}</td>
                 <td>${escapeHTML(p.metodo_pago)||'—'}</td>
                 <td style="font-size:11px;color:var(--accent2)">${escapeHTML(p.numero_referencia)||'—'}</td>
-                <td>${state.ME.permisos?.includes('abonos_write')
-                  ? `<button class="btn btn-sm btn-red" onclick="event.stopPropagation();delAbono(${p.id},${financiamientoId})">✕</button>` : ''}</td>
+                <td style="white-space:nowrap">
+                  <a class="btn btn-sm" href="/fonpesca/api/abonos/${p.id}/recibo" target="_blank" style="text-decoration:none" title="Descargar recibo">🧾 Recibo</a>
+                  ${state.ME.permisos?.includes('abonos_write')
+                    ? `<button class="btn btn-sm btn-red" onclick="event.stopPropagation();delAbono(${p.id},${financiamientoId})">✕</button>` : ''}
+                </td>
               </tr>`).join('')}
             </tbody>
           </table>` : ''}
@@ -699,6 +702,9 @@ export async function openReporteGeneral() {
     document.getElementById('rg-porcobrar').textContent = '$' + fmt(t.por_cobrar);
     document.getElementById('rg-cuotaspend').textContent = (t.cuotas_pendientes ?? 0).toLocaleString();
     document.getElementById('rg-reemb').textContent = (t.reembolsables ?? 0).toLocaleString();
+    const exc = d.excepcion_ministerial || {};
+    document.getElementById('rg-exc').textContent = (exc.total_contratos ?? 0).toLocaleString();
+    document.getElementById('rg-exc').title = `Monto: $${fmt(exc.monto_total)} · Por cobrar: $${fmt(exc.por_cobrar)}`;
 
     const estados = d.estados || [];
     const tipos = d.tipos || [];
@@ -985,6 +991,7 @@ export async function exportarReporteGeneralPdf() {
 // ═══════════════════ REPORTE DE CLASIFICACIÓN (FASE 6) ═══════════════════
 
 let _rcData = [];
+let _csData = [];
 
 export async function openReporteClasificacion() {
   openModal('modal-reporte-clasificacion');
@@ -1061,5 +1068,127 @@ export async function exportarReporteClasificacionExcel() {
   } catch (e) {
     console.error('[REPORTE CLASIFICACION] Error exportando:', e);
     showToast('Error de red al exportar', 'error');
+  }
+}
+
+// ═══════════════════ REPORTE CONSOLIDADO (FASE 10) ═══════════════════
+
+export async function openReporteConsolidado() {
+  openModal('modal-reporte-consolidado');
+  document.getElementById('cs-financiado').textContent = '…';
+  document.getElementById('cs-abonado').textContent = '…';
+  document.getElementById('cs-deuda').textContent = '…';
+  document.getElementById('cs-registros').textContent = '…';
+  document.getElementById('cs-tbody').innerHTML = '<tr><td colspan="9" class="loading">Cargando...</td></tr>';
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/consolidado');
+    if (!r.ok) { throw new Error('HTTP ' + r.status); }
+    const d = await r.json();
+    _csData = d.data || [];
+    _csResumen = d.resumen || {};
+    renderReporteConsolidado();
+  } catch (e) {
+    console.error('[CONSOLIDADO] Error:', e);
+    document.getElementById('cs-tbody').innerHTML = '<tr><td colspan="9" style="color:var(--red);text-align:center">Error al cargar</td></tr>';
+  }
+}
+
+let _csResumen = {};
+
+export function renderReporteConsolidado() {
+  const fFuente = document.getElementById('cs-f-fuente').value;
+  const fQ = (document.getElementById('cs-f-q').value || '').trim().toLowerCase();
+
+  const rows = _csData.filter(r => {
+    if (fFuente && r.fuente !== fFuente) return false;
+    if (fQ) {
+      const hay = (r.beneficiario || '') + ' ' + (r.numero_contrato || '') + ' ' + (r.cedula || '');
+      if (!hay.toLowerCase().includes(fQ)) return false;
+    }
+    return true;
+  });
+
+  const financiado = rows.reduce((a, r) => a + (r.monto_financiado_usd || 0), 0);
+  const abonado = rows.reduce((a, r) => a + (r.total_abonado_usd || 0), 0);
+  const deuda = rows.reduce((a, r) => a + (r.deuda_total_usd || 0), 0);
+
+  document.getElementById('cs-financiado').textContent = '$' + fmt(financiado);
+  document.getElementById('cs-abonado').textContent = '$' + fmt(abonado);
+  document.getElementById('cs-deuda').textContent = '$' + fmt(deuda);
+  document.getElementById('cs-registros').textContent = rows.length.toLocaleString();
+
+  document.getElementById('cs-tbody').innerHTML = rows.map(r => `
+    <tr>
+      <td><span class="badge">${escapeHTML(r.fuente)}</span></td>
+      <td class="mono">${escapeHTML(r.numero_contrato) || '—'}</td>
+      <td>${escapeHTML(r.beneficiario)}</td>
+      <td class="mono">${escapeHTML(r.cedula) || '—'}</td>
+      <td>${escapeHTML(r.estado) || '—'}</td>
+      <td class="mono">$${fmt(r.monto_financiado_usd)}</td>
+      <td class="mono highlight">$${fmt(r.total_abonado_usd)}</td>
+      <td class="mono" style="color:${(r.deuda_total_usd || 0) > 0 ? 'var(--red)' : 'var(--green)'}">$${fmt(r.deuda_total_usd)}</td>
+      <td style="font-size:12px">${escapeHTML(r.programa) || '—'}</td>
+    </tr>`).join('') || '<tr><td colspan="9" style="text-align:center;color:var(--text2)">Sin resultados</td></tr>';
+}
+
+export async function exportarReporteConsolidadoExcel() {
+  const fFuente = document.getElementById('cs-f-fuente').value;
+  const fQ = (document.getElementById('cs-f-q').value || '').trim();
+  const params = new URLSearchParams();
+  if (fFuente) params.set('fuente', fFuente);
+  if (fQ) params.set('q', fQ);
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/consolidado/excel?' + params.toString());
+    if (!r.ok) { showToast('Error al exportar', 'error'); return; }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'Reporte_Consolidado.xlsx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('[CONSOLIDADO] Error exportando:', e);
+    showToast('Error de red al exportar', 'error');
+  }
+}
+
+export async function generarMailmergeConsolidado() {
+  // Mail-merge SOLO para financiamientos (genera finiquito por contrato).
+  const fFuente = document.getElementById('cs-f-fuente').value;
+  const fQ = (document.getElementById('cs-f-q').value || '').trim();
+  if (fFuente && fFuente !== 'FINANCIAMIENTOS') {
+    showToast('El mail-merge solo aplica a la fuente Financiamientos', 'error');
+    return;
+  }
+  const body = { limite: 500 };
+  if (fQ) body.q = fQ;
+  if (!confirm('¿Generar finiquitos (mail-merge) para los financiamientos visibles? Máx. 500.')) return;
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/mailmerge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      showToast(d.error || 'Error al generar mail-merge', 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'MAIL_MERGE_FONPESCA.docx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Mail-merge generado', 'success');
+  } catch (e) {
+    console.error('[MAILMERGE] Error:', e);
+    showToast('Error de red al generar mail-merge', 'error');
   }
 }

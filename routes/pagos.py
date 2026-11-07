@@ -76,6 +76,46 @@ def eliminar_abono(abono_id):
         return jsonify({'error': 'Error al eliminar abono'}), 500
 
 
+@pagos_bp.route('/abonos/<int:abono_id>/recibo', methods=['GET'])
+@login_required
+def recibo_abono(abono_id):
+    """Genera recibo DOCX de un abono/pago (FASE 8)."""
+    conn = get_db()
+    try:
+        p = conn.execute(
+            "SELECT * FROM pagos_detallados WHERE id=%s", (abono_id,)
+        ).fetchone()
+        if not p:
+            return jsonify({'error': 'Abono no encontrado'}), 404
+
+        c = conn.execute(
+            "SELECT * FROM cuotas WHERE id=%s", (p['cuota_id'],)
+        ).fetchone()
+        f = None
+        if c:
+            f = conn.execute(
+                "SELECT * FROM financiamientos WHERE id=%s", (c['financiamiento_id'],)
+            ).fetchone()
+
+        from services.recibo_service import generar_recibo_docx
+        docx_bytes = generar_recibo_docx(
+            dict(p), dict(c) if c else {}, dict(f) if f else {}
+        )
+        from flask import Response
+        return Response(
+            docx_bytes,
+            mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            headers={
+                'Content-Disposition': (
+                    f'attachment; filename=RECIBO_{p.get("numero_contrato","SIN")}_{abono_id}.docx'
+                )
+            }
+        )
+    except Exception as e:
+        logger.error("recibo_abono: %s", e)
+        return jsonify({'error': 'Error generando recibo'}), 500
+
+
 
 @pagos_bp.route('/cuotas/pendientes', methods=['GET'])
 @login_required

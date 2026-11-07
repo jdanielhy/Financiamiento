@@ -315,6 +315,7 @@ tbody tr:last-child{border-bottom:none}
       <div style="display:flex;gap:8px">
         <button class="btn btn-gold" onclick="openReporteGeneral()">📊 Reporte General</button>
         <button class="btn" onclick="openReporteClasificacion()">🏷️ Reporte Clasificación</button>
+        <button class="btn" onclick="openReporteConsolidado()">📁 Reporte Consolidado</button>
       </div>
     </div>
     <div class="stats-grid">
@@ -337,6 +338,7 @@ tbody tr:last-child{border-bottom:none}
       <div class="hdr-actions">
         <!-- 3.3 Botón Excel (no CSV) -->
         <button class="btn btn-gold" onclick="exportarFinanciamientos()">⬇ Exportar Excel</button>
+        <button class="btn" onclick="generarMailmergeFin()">📄 Mail-merge</button>
         <button class="btn btn-primary" id="btn-nuevo-fin" onclick="openFinModal()">+ Nuevo</button>
       </div>
     </div>
@@ -355,6 +357,9 @@ tbody tr:last-child{border-bottom:none}
         <select class="filter" id="fin-tipo-fin" onchange="setFinPage();loadFin()"><option value="">Tipo Financiamiento</option></select>
         <select class="filter" id="fin-sub-tipo" onchange="setFinPage();loadFin()"><option value="">Sub Tipo</option></select>
         <select class="filter" id="fin-programa" onchange="setFinPage();loadFin()"><option value="">Programa</option></select>
+        <select class="filter" id="fin-exc-min" onchange="setFinPage();loadFin()">
+          <option value="">Excepción Ministerial</option><option value="true">Sí</option><option value="false">No</option>
+        </select>
         <select class="filter" id="fin-anio" onchange="setFinPage();loadFin()"><option value="">Año</option></select>
       </div>
       <table><thead><tr><th>N° Contrato</th><th>Beneficiario</th><th>Estado</th><th>Municipio</th><th>CONPPA</th><th>Modalidad</th><th>Monto (USD)</th><th>Serial</th><th>Año</th></tr></thead>
@@ -926,6 +931,7 @@ tbody tr:last-child{border-bottom:none}
         <div class="stat-card red"><div class="stat-label">Por Cobrar</div><div class="stat-value" id="rg-porcobrar">—</div><div class="stat-sub">USD pendiente</div></div>
         <div class="stat-card"><div class="stat-label">Cuotas Pend.</div><div class="stat-value" id="rg-cuotaspend">—</div><div class="stat-sub">sin pagar</div></div>
         <div class="stat-card"><div class="stat-label">Reembolsables</div><div class="stat-value" id="rg-reemb">—</div><div class="stat-sub">contratos</div></div>
+        <div class="stat-card" style="border-color:rgba(255,193,7,.35)"><div class="stat-label">Exc. Ministerial</div><div class="stat-value" id="rg-exc">—</div><div class="stat-sub">origen ESPECIAL</div></div>
       </div>
 
       <!-- Gráficas -->
@@ -991,6 +997,44 @@ tbody tr:last-child{border-bottom:none}
 
       <div style="margin-top:22px;display:flex;justify-content:flex-end;gap:8px">
         <button class="rep-export-btn" onclick="exportarReporteClasificacionExcel()">⬇ Exportar Excel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════ MODAL REPORTE CONSOLIDADO (FASE 10) ═════════════════ -->
+<div class="modal-overlay" id="modal-reporte-consolidado">
+  <div class="modal" style="max-width:1200px">
+    <div class="modal-header">
+      <h3>Reporte Consolidado de Recuperación</h3>
+      <button class="modal-close" onclick="closeModal('modal-reporte-consolidado')">×</button>
+    </div>
+    <div class="modal-body">
+      <div class="stats-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
+        <div class="stat-card gold"><div class="stat-label">Financiado</div><div class="stat-value" id="cs-financiado">—</div><div class="stat-sub">USD total</div></div>
+        <div class="stat-card blue"><div class="stat-label">Abonado</div><div class="stat-value" id="cs-abonado">—</div><div class="stat-sub">USD total</div></div>
+        <div class="stat-card red"><div class="stat-label">Deuda</div><div class="stat-value" id="cs-deuda">—</div><div class="stat-sub">USD pendiente</div></div>
+        <div class="stat-card"><div class="stat-label">Registros</div><div class="stat-value" id="cs-registros">—</div><div class="stat-sub">consolidados</div></div>
+      </div>
+
+      <div style="margin-top:22px;padding:10px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;font-size:12px;color:var(--text2)">
+        Fuente: <select id="cs-f-fuente" onchange="renderReporteConsolidado()" style="padding:5px 8px;background:var(--navy2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px">
+          <option value="">Todas las fuentes</option>
+          <option value="FINANCIAMIENTOS">Financiamientos</option>
+          <option value="ACTIVIDADES CONEXAS">Actividades Conexas</option>
+          <option value="RENOV PARQUE MOTOR">Renov Parque Motor</option>
+        </select>
+        <span style="margin-left:8px">Búsqueda: <input id="cs-f-q" placeholder="Beneficiario, contrato o cédula" style="padding:5px 8px;background:var(--navy2);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px" oninput="renderReporteConsolidado()"></span>
+      </div>
+
+      <div class="table-card" style="margin-top:16px">
+        <table><thead><tr><th>Fuente</th><th>Contrato</th><th>Beneficiario</th><th>Cédula</th><th>Estado</th><th>Financiado (USD)</th><th>Abonado (USD)</th><th>Deuda (USD)</th><th>Programa</th></tr></thead>
+        <tbody id="cs-tbody"></tbody></table>
+      </div>
+
+      <div style="margin-top:22px;display:flex;justify-content:flex-end;gap:8px">
+        <button class="btn" onclick="generarMailmergeConsolidado()">📄 Generar Finiquitos (Mail-merge)</button>
+        <button class="rep-export-btn" onclick="exportarReporteConsolidadoExcel()">⬇ Exportar Excel</button>
       </div>
     </div>
   </div>

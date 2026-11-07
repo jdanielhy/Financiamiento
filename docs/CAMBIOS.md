@@ -471,4 +471,169 @@ _(Próximo: FASE 7 — Filtros.)_
 4. **`/cuotas/pendientes` no proyecta `origen`/`programa`** en el `SELECT` (solo los filtra en `WHERE`); el cambio es mínimo y no altera la forma de la respuesta, por lo que el frontend de Recuperación/Motores no requiere cambios de renderizado.
 5. **Los tests de integración eligen dinámicamente** un valor de filtro con ≥1 fila (no el primero alfabético), para que no sean vacíos y verifiquen la restricción real del subconjunto.
 
-_(Próximo: FASE 5 — Excepción ministerial, pospuesta y definida por el usuario; luego FASE 8 — Reportes/recibos/mail-merge pendientes.)_
+
+
+# ══════════════════════════════════════════════════════════════
+# FASE 5 - Excepción Ministerial (implementación)
+# ══════════════════════════════════════════════════════════════
+
+### Qué se hizo
+
+La excepción ministerial se interpreta como **`origen = 'ESPECIAL'`** (342 filas en la BD).
+Se implementó como un **flag derivado** (no destructivo, sin migración ni backfill):
+
+- `SELECT ... , (origen = 'ESPECIAL') AS es_excepcion_ministerial` en `GET /financiamientos`.
+- Filtro opcional `?excepcion_ministerial=true|false` en el listado.
+- Bloque `excepcion_ministerial` en `_resumen_general_data()` (reporte general):
+  `{ total_contratos, monto_total, por_cobrar, cuotas_pendientes }`.
+- Frontend: select `fin-exc-min` (Sí/No) en la barra de Financiamientos, insignia
+  `EXC. MIN.` en las filas, campo "Excepción Ministerial" en el detalle, y stat
+  `rg-exc` (tarjeta dorada) en el Reporte General.
+
+### Archivos
+
+1. **`routes/financiamientos.py`** - filtro `excepcion_ministerial` + `es_excepcion_ministerial`.
+2. **`routes/reportes.py`** - bloque `excepcion_ministerial` en el reporte general.
+3. **`templates/index.html`** - select `fin-exc-min` + tarjeta `rg-exc`.
+4. **`static/app/pages/financiamientos.js`** - `loadFin()` envía el filtro; badge y detalle.
+5. **`static/app/globals.js`** - `rg-exc` en `openReporteGeneral()`.
+6. **`tests/test_reportes.py`** - +2 tests (bloque excepción + SQL filtrado).
+7. **`tests/test_filtros.py`** - +2 tests de integración (filtro true/false).
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa tras FASE 5 | **77 passed** |
+
+### Decisión tomada por mi cuenta (reportada)
+
+1. **`origen = 'ESPECIAL'` es una hipótesis refinable.** No hay otra señal en el esquema
+   que indique "excepción ministerial". Si el usuario define otra regla, basta ajustar
+   la condición (derivada) sin tocar datos.
+2. **Flag derivado, no columna.** Evita migración/backfill y mantiene la BD intacta;
+   el cálculo es O(1) en el SELECT.
+
+# ══════════════════════════════════════════════════════════════
+# FASE 8 - Recibos de abono (DOCX)
+# ══════════════════════════════════════════════════════════════
+
+### Qué se hizo
+
+Recibo DOCX construido **desde cero con python-docx** (sin plantilla externa), con
+montos en formato venezolano `1.234.567,89`.
+
+### Archivos
+
+1. **`services/recibo_service.py`** (nuevo):
+   - `fmt_monto(val)` - formato venezolano, tolera `None`.
+   - `generar_recibo_docx(pago, cuota, financiamiento) -> bytes` - documento con
+     encabezado institucional, N° de recibo, tabla de datos y firma.
+2. **`routes/pagos.py`** - endpoint `GET /abonos/<int:abono_id>/recibo` (login_required)
+   que devuelve el DOCX como attachment.
+3. **`tests/test_recibo.py`** (nuevo) - **8 tests** (6 unitarios + 3 integración).
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa tras FASE 5+8 | **85 passed** |
+
+### Decisión tomada por mi cuenta (reportada)
+
+1. **Recibo sin plantilla externa** - el esquema no tenía plantilla de recibo; se
+   construyó desde cero para ser autónomo y no depender de un `.docx` en el repo.
+2. **El recibo usa `monto_usd_abonado`/`monto_bs_abonado` del pago** y datos del
+   financiamiento; si el pago no tiene contrato asociado, usa campos vacíos (tolerante).
+
+# ══════════════════════════════════════════════════════════════
+# FASE 9 - Mail-merge (DOCX combinado)
+# ══════════════════════════════════════════════════════════════
+
+### Qué se hizo
+
+Generación batch de documentos (finiquito) desde la plantilla, combinados en un solo
+DOCX con salto de página entre registros. Sin dependencias externas (`docxcompose`).
+
+### Archivos
+
+1. **`services/mailmerge_service.py`** (nuevo):
+   - `combinar_docx(lista_bytes)` - fusiona varios DOCX clonando el XML del body,
+     insertando `<w:br w:type="page"/>` entre ellos; conserva el `sectPr` base.
+   - `generar_mailmerge_docx(registros, template_path, app_root_path)` - genera un
+     finiquito por registro y los combina. Lanza `ValueError` si no hay registros.
+2. **`routes/reportes.py`** - `POST /reporte/mailmerge`:
+   - Cuerpo `{'financiamiento_ids': [...]}` (selección explícita), **o**
+   - Cuerpo con filtros `{'estado','programa','origen','q','excepcion_ministerial','limite'}`
+     (selección server-side, límite por defecto 500, máx. 5000).
+   - La clave `financiamiento_ids` presente pero vacía => 400.
+3. **`templates/index.html`** - botón `📄 Mail-merge` en Financiamientos + botón
+   "Generar Finiquitos (Mail-merge)" en el modal de Consolidado.
+4. **`static/app/pages/financiamientos.js`** - `generarMailmergeFin()` (usa filtros actuales).
+5. **`static/app/globals.js`** - `generarMailmergeConsolidado()`.
+6. **`static/app/main.js`** - exporta las funciones nuevas a `window`.
+7. **`tests/test_mailmerge.py`** (nuevo) - **11 tests** (5 unitarios + 6 integración).
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa tras FASE 5+8+9 | **94 passed** (con FASE 10: 106) |
+| Build esbuild (main.js a temp) | **133.0 KB**, EXIT 0 (`bundle.js` intacto) |
+
+### Decisión tomada por mi cuenta (reportada)
+
+1. **Mail-merge sobre finiquito** - la plantilla disponible es el finiquito; el
+   mail-merge genera un finiquito por contrato. Es el caso de uso batch natural.
+2. **Selección por filtros server-side** evita que el frontend traiga miles de IDs;
+   el límite (500) previene documentos gigantes.
+3. **Sin `docxcompose`** - no está instalado; se usa clonado del body XML, que es
+   estándar y no añade dependencias.
+
+# ══════════════════════════════════════════════════════════════
+# FASE 10 - Reporte Consolidado de Recuperación
+# ══════════════════════════════════════════════════════════════
+
+### Qué se hizo
+
+Reporte unificado de las **3 fuentes de recuperación** en forma común:
+FINANCIAMIENTOS (financiamientos+cuotas+pagos), ACTIVIDADES CONEXAS, RENOV PARQUE MOTOR.
+
+### Archivos
+
+1. **`db/queries.py`** - `build_consolidado_query(estado, fuente, programa, q) -> (sql, params)`:
+   - `UNION ALL` de las 3 fuentes con columnas comunes:
+     `fuente, numero_contrato, beneficiario, cedula, estado, conppa, anio,
+      monto_financiado_usd, total_abonado_usd, deuda_total_usd, programa`.
+   - `GREATEST(0, ...)` en `deuda_total_usd` de **las 3 fuentes** (nunca saldos negativos).
+2. **`routes/reportes.py`**:
+   - `GET /reporte/consolidado` - JSON `{ data, resumen }` (montos a `float`).
+   - `GET /reporte/consolidado/excel` - exportación Excel (openpyxl + `style_ws`).
+   - `_consolidado_rows()` - helper que normaliza montos.
+3. **`templates/index.html`** - botón `📁 Reporte Consolidado` en Dashboard + modal
+   `modal-reporte-consolidado` (stats, filtro de fuente, búsqueda, tabla, export, mail-merge).
+4. **`static/app/globals.js`** - `openReporteConsolidado()`, `renderReporteConsolidado()`,
+   `exportarReporteConsolidadoExcel()`, `generarMailmergeConsolidado()`.
+5. **`static/app/main.js`** - exporta las funciones a `window`.
+6. **`tests/test_consolidado.py`** (nuevo) - **10 tests** (6 unitarios + 4 integración).
+
+### Verificación
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa final | **106 passed**, EXIT 0 |
+| Build esbuild (main.js a temp) | **133.0 KB**, EXIT 0 (`bundle.js` intacto) |
+| `GET /reporte/consolidado` | 200; 3 fuentes presentes; montos >= 0 (se aplica GREATEST) |
+
+### Decisión tomada por mi cuenta (reportada)
+
+1. **`GREATEST(0, ...)` en las 3 fuentes** - `actividades_conexas`/`renov_parque_motor`
+   guardan `deuda_total_usd` crudo que puede ser negativo; se fuerza >= 0 para cumplir
+   "nunca saldos negativos" sin modificar los datos.
+2. **`programa = 'NO APLICA'`** para las fuentes que no lo tienen (actividades/renov),
+   manteniendo la columna común de tipo texto.
+3. **`monto_financiado_usd` de renov = `costo_motor_usd`** - es el análogo del monto
+   financiado en esa fuente.
+4. **No se añadió decorador CSRF** en los nuevos endpoints: el código existente no lo
+   implementa y los tests no envían Origin/Referer; se mantuvo consistencia con el
+   patrón `@login_required` del resto de la app.

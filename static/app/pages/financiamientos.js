@@ -19,13 +19,15 @@ export async function loadFin() {
   const tipoFin      = document.getElementById('fin-tipo-fin').value;
   const subTipo      = document.getElementById('fin-sub-tipo').value;
   const programa     = document.getElementById('fin-programa').value;
+  const excMin       = document.getElementById('fin-exc-min').value;
   const page = state.finPage;
   const url = `/fonpesca/api/financiamientos?q=${encodeURIComponent(q)}&estado=${estado}` +
               `&municipio=${encodeURIComponent(municipio)}&conppa=${encodeURIComponent(conppa)}` +
               `&modalidad=${modalidad}&anio=${anio}` +
               `&tipo_contrato=${encodeURIComponent(tipoContrato)}&origen=${encodeURIComponent(origen)}` +
               `&tipo_financiamiento=${encodeURIComponent(tipoFin)}&sub_tipo_financiamiento=${encodeURIComponent(subTipo)}` +
-              `&programa=${encodeURIComponent(programa)}&page=${page}&per_page=50`;
+              `&programa=${encodeURIComponent(programa)}&excepcion_ministerial=${excMin}` +
+              `&page=${page}&per_page=50`;
   const r = await apiFetch(url);
   const d = await r.json();
   state.currentFinanciamientos = d.data || [];
@@ -42,7 +44,7 @@ export async function loadFin() {
       <td style="font-size:12px">${escapeHTML(f.estado)||'—'}</td>
       <td style="font-size:12px">${escapeHTML(f.municipio)||'—'}</td>
       <td style="font-size:11px">${escapeHTML(f.conppa)||'—'}</td>
-      <td>${badge(f.modalidad)}</td>
+      <td>${badge(f.modalidad)}${f.es_excepcion_ministerial ? '<span style="display:inline-block;margin-left:4px;padding:2px 6px;border-radius:6px;background:rgba(255,193,7,.15);color:#ffc107;font-size:10px;font-weight:600">EXC. MIN.</span>' : ''}</td>
       <td class="mono highlight">$${fmt(f.monto_total_usd)}</td>
       <td style="font-size:11px;color:var(--accent)">${escapeHTML(f.serial_insumo)||'—'}</td>
       <td>${escapeHTML(f.anio)||'—'}</td>
@@ -184,6 +186,8 @@ export async function showDetail(id) {
       <div><div class="stat-label">Serial Insumo</div><div style="margin-top:4px;color:var(--accent);font-family:monospace">${escapeHTML(f.serial_insumo)||'—'}</div></div>
       <div><div class="stat-label">Programa</div><div style="margin-top:4px;font-size:12px">${escapeHTML(f.programa)||'—'}</div></div>
       <div><div class="stat-label">Tipo</div><div style="margin-top:4px;font-size:12px">${escapeHTML(f.artes_de_pesca)||'—'}</div></div>
+      <div><div class="stat-label">Origen</div><div style="margin-top:4px;font-size:12px">${escapeHTML(f.origen)||'—'}</div></div>
+      <div><div class="stat-label">Excepción Ministerial</div><div style="margin-top:4px">${f.es_excepcion_ministerial ? '<span style="padding:2px 8px;border-radius:6px;background:rgba(255,193,7,.15);color:#ffc107;font-size:11px;font-weight:600">SÍ — ESPECIAL</span>' : '<span style="font-size:12px;color:var(--text2)">No</span>'}</div></div>
     </div>
     <div class="sec-title" style="margin-top:18px">Montos</div>
     <div class="form-grid cols3">
@@ -205,3 +209,46 @@ export async function showDetail(id) {
 window.loadFin = loadFin;
 window.showDetail = showDetail;
 window.loadFinFiltros = loadFinFiltros;
+
+// FASE 9: mail-merge con los filtros actuales de la página.
+export async function generarMailmergeFin() {
+  const q         = document.getElementById('fin-search').value;
+  const estado    = document.getElementById('fin-estado').value;
+  const programa  = document.getElementById('fin-programa').value;
+  const origen    = document.getElementById('fin-origen').value;
+  const excMin    = document.getElementById('fin-exc-min').value;
+  const body = { limite: 500 };
+  if (q) body.q = q;
+  if (estado) body.estado = estado;
+  if (programa) body.programa = programa;
+  if (origen) body.origen = origen;
+  if (excMin) body.excepcion_ministerial = excMin;
+
+  if (!confirm('¿Generar finiquitos (mail-merge) con los filtros actuales? Máx. 500 contratos.')) return;
+  try {
+    const r = await apiFetch('/fonpesca/api/reporte/mailmerge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      showToast(d.error || 'Error al generar mail-merge', 'error');
+      return;
+    }
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'MAIL_MERGE_FONPESCA.docx';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Mail-merge generado', 'success');
+  } catch (e) {
+    console.error('[MAILMERGE FIN] Error:', e);
+    showToast('Error de red al generar mail-merge', 'error');
+  }
+}
+window.generarMailmergeFin = generarMailmergeFin;

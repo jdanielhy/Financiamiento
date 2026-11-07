@@ -63,6 +63,7 @@ def get_financiamientos():
     tipo_financ       = request.args.get('tipo_financiamiento', '')
     sub_tipo_financ   = request.args.get('sub_tipo_financiamiento', '')
     programa          = request.args.get('programa', '')
+    exc_ministerial   = request.args.get('excepcion_ministerial', '')
     page      = int(request.args.get('page', 1))
     per_page  = int(request.args.get('per_page', 50))
     offset    = (page - 1) * per_page
@@ -83,12 +84,16 @@ def get_financiamientos():
     if tipo_financ:     filters.append("tipo_financiamiento=%s");   params.append(tipo_financ)
     if sub_tipo_financ: filters.append("sub_tipo_financiamiento=%s"); params.append(sub_tipo_financ)
     if programa:        filters.append("programa=%s");              params.append(programa)
+    if exc_ministerial in ('true', 'false'):
+        filters.append("(origen = 'ESPECIAL') = %s")
+        params.append(exc_ministerial == 'true')
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
     total = conn.execute(
         f"SELECT COUNT(*) FROM financiamientos {where}", params
     ).fetchone()[0]
     rows = conn.execute(
-        f"SELECT * FROM financiamientos {where} "
+        f"SELECT *, (origen = 'ESPECIAL') AS es_excepcion_ministerial "
+        f"FROM financiamientos {where} "
         "ORDER BY fecha_contrato DESC LIMIT %s OFFSET %s",
         params + [per_page, offset]
     ).fetchall()

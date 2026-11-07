@@ -137,3 +137,90 @@ def build_rec_query(estado, municipio, conppa, q, mes_pago=None, anio_pago=None,
             ORDER BY fecha_cuota
         """
         return sql, params
+
+
+def build_consolidado_query(estado='', fuente='', programa='', q=''):
+    """UNION ALL de las 3 fuentes de recuperación en forma común (FASE 10).
+
+    Fuentes:
+      FINANCIAMIENTOS    → financiamientos + cuotas + pagos_detallados
+      ACTIVIDADES CONEXAS → actividades_conexas
+      RENOV PARQUE MOTOR → renov_parque_motor
+
+    Forma común: fuente, numero_contrato, beneficiario, cedula, estado,
+    conppa, anio, monto_financiado_usd, total_abonado_usd, deuda_total_usd,
+    programa.
+
+    Devuelve (sql, params). Filtros opcionales: estado, fuente, programa, q.
+    """
+    params = []
+    filters = []
+    if estado:
+        filters.append("t.estado=%s")
+        params.append(estado)
+    if fuente in ('FINANCIAMIENTOS', 'ACTIVIDADES CONEXAS', 'RENOV PARQUE MOTOR'):
+        filters.append("t.fuente=%s")
+        params.append(fuente)
+    if q:
+        filters.append(
+            "(t.beneficiario LIKE %s OR t.numero_contrato LIKE %s OR t.cedula LIKE %s)"
+        )
+        params += [f'%{q}%', f'%{q}%', f'%{q}%']
+    if programa:
+        filters.append("t.programa=%s")
+        params.append(programa)
+    where = ("WHERE " + " AND ".join(filters)) if filters else ""
+
+    base = """
+        SELECT 'FINANCIAMIENTOS' AS fuente,
+               f.numero_contrato,
+               COALESCE(NULLIF(TRIM(f.nombre_beneficiario), ''), 'SIN NOMBRE') AS beneficiario,
+               f.cedula_beneficiario AS cedula,
+               f.estado, f.conppa, f.anio,
+               ROUND(COALESCE(f.monto_total_usd, 0), 2) AS monto_financiado_usd,
+               ROUND(COALESCE(d.total_abonado, 0), 2) AS total_abonado_usd,
+               ROUND(GREATEST(0, COALESCE(d.por_cobrar, 0)), 2) AS deuda_total_usd,
+               COALESCE(NULLIF(TRIM(f.programa), ''), 'NO ESPECIFICADO') AS programa
+        FROM financiamientos f
+        LEFT JOIN (
+            SELECT c.financiamiento_id,
+                   SUM(COALESCE(sub.abonado, 0)) AS total_abonado,
+                   SUM(GREATEST(0, COALESCE(c.monto_cuota, 0) - COALESCE(sub.abonado, 0))) AS por_cobrar
+            FROM cuotas c
+            LEFT JOIN (
+                SELECT cuota_id, SUM(monto_usd_abonado) AS abonado
+                FROM pagos_detallados GROUP BY cuota_id
+            ) sub ON sub.cuota_id = c.id
+            GROUP BY c.financiamiento_id
+        ) d ON d.financiamiento_id = f.id
+
+        UNION ALL
+
+        SELECT 'ACTIVIDADES CONEXAS' AS fuente,
+               numero_contrato,
+               COALESCE(NULLIF(TRIM(beneficiario), ''), 'SIN NOMBRE') AS beneficiario,
+               cedula, estado, conppa, anio,
+               ROUND(COALESCE(monto_financiado_usd, 0), 2) AS monto_financiado_usd,
+               ROUND(COALESCE(total_abonado_usd, 0), 2) AS total_abonado_usd,
+               ROUND(GREATEST(0, COALESCE(deuda_total_usd, 0)), 2) AS deuda_total_usd,
+               'NO APLICA' AS programa
+        FROM actividades_conexas
+
+        UNION ALL
+
+        SELECT 'RENOV PARQUE MOTOR' AS fuente,
+               numero_contrato,
+               COALESCE(NULLIF(TRIM(beneficiario), ''), 'SIN NOMBRE') AS beneficiario,
+               cedula, estado, conppa, anio,
+               ROUND(COALESCE(costo_motor_usd, 0), 2) AS monto_financiado_usd,
+               ROUND(COALESCE(total_abonado_usd, 0), 2) AS total_abonado_usd,
+               ROUND(GREATEST(0, COALESCE(deuda_total_usd, 0)), 2) AS deuda_total_usd,
+               'NO APLICA' AS programa
+        FROM renov_parque_motor
+    """
+
+    sql = (
+        f"SELECT * FROM ({base}) t {where} "
+        "ORDER BY t.fuente, t.numero_contrato"
+    )
+    return sql, params

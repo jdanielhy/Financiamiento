@@ -14,7 +14,9 @@ import {
   showModalTotalRec, updateTotalRecModal,
   exportarFinanciamientos, loadReporteMensual, toggleConfigMetas, saveMetas,
   openReporteGeneral, exportarReporteGeneralExcel, exportarReporteGeneralPdf,
-  openReporteClasificacion, renderReporteClasificacion, exportarReporteClasificacionExcel
+  openReporteClasificacion, renderReporteClasificacion, exportarReporteClasificacionExcel,
+  openReporteConsolidado, renderReporteConsolidado, exportarReporteConsolidadoExcel,
+  generarMailmergeConsolidado
 } from './globals.js';
 
 // Re-export for global access (inline handlers)
@@ -66,6 +68,10 @@ window.exportarReporteGeneralPdf  = exportarReporteGeneralPdf;
 window.openReporteClasificacion   = openReporteClasificacion;
 window.renderReporteClasificacion = renderReporteClasificacion;
 window.exportarReporteClasificacionExcel = exportarReporteClasificacionExcel;
+window.openReporteConsolidado   = openReporteConsolidado;
+window.renderReporteConsolidado = renderReporteConsolidado;
+window.exportarReporteConsolidadoExcel = exportarReporteConsolidadoExcel;
+window.generarMailmergeConsolidado = generarMailmergeConsolidado;
 
 // API fetch helper
 window.apiFetch = apiFetch;
