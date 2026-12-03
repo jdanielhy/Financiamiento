@@ -6,7 +6,7 @@ version: '3.8'
 #   - DATABASE_URL / SECRET_KEY configurables por variables de entorno.
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     container_name: fonpesca-db
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-fonpesca}
@@ -14,6 +14,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      # Seed automático con la información consolidada (solo primer arranque).
+      - ./db/seed.sh:/docker-entrypoint-initdb.d/01-seed.sh:ro
+      - ./db/fonpesca_consolidado.dump:/docker-entrypoint-initdb.d/fonpesca_consolidado.dump:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-fonpesca}"]
       interval: 10s
