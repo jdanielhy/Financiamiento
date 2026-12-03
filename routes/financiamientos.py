@@ -85,8 +85,10 @@ def get_financiamientos():
     if sub_tipo_financ: filters.append("sub_tipo_financiamiento=%s"); params.append(sub_tipo_financ)
     if programa:        filters.append("programa=%s");              params.append(programa)
     if exc_ministerial in ('true', 'false'):
-        filters.append("(origen = 'ESPECIAL') = %s")
-        params.append(exc_ministerial == 'true')
+        if exc_ministerial == 'true':
+            filters.append("origen = 'ESPECIAL'")
+        else:
+            filters.append("origen IS DISTINCT FROM 'ESPECIAL'")
     where = ("WHERE " + " AND ".join(filters)) if filters else ""
     total = conn.execute(
         f"SELECT COUNT(*) FROM financiamientos {where}", params

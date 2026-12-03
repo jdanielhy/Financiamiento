@@ -102,12 +102,14 @@ def recibo_abono(abono_id):
             dict(p), dict(c) if c else {}, dict(f) if f else {}
         )
         from flask import Response
+        num_contrato = (f.get('numero_contrato') if f else None) or 'SIN'
+        log_action('EXPORTAR_RECIBO', f'Abono: {abono_id} contrato: {num_contrato}', 'abonos_read')
         return Response(
             docx_bytes,
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             headers={
                 'Content-Disposition': (
-                    f'attachment; filename=RECIBO_{p.get("numero_contrato","SIN")}_{abono_id}.docx'
+                    f'attachment; filename=RECIBO_{num_contrato}_{abono_id}.docx'
                 )
             }
         )

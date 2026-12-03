@@ -1,4 +1,5 @@
 import io
+import logging
 from datetime import datetime
 import pandas as pd
 from flask import Blueprint, request, jsonify, send_file, current_app
@@ -7,6 +8,8 @@ from utils.security import login_required, require_perm, log_action
 from utils.excel_utils import style_ws
 from db.queries import build_rec_query, build_consolidado_query
 from services.finiquito_service import generar_finiquito_docx
+
+logger = logging.getLogger(__name__)
 
 reportes_bp = Blueprint('reportes', __name__)
 
@@ -1098,6 +1101,8 @@ def reporte_mailmerge():
     if 'financiamiento_ids' in d:
         if not isinstance(ids, list) or not ids:
             return jsonify({'error': 'Se requiere financiamiento_ids (lista no vacía)'}), 400
+        if len(ids) > 5000:
+            return jsonify({'error': 'financiamiento_ids supera el límite de 5000'}), 400
         ids_int = []
         for i in ids:
             try:
@@ -1114,9 +1119,14 @@ def reporte_mailmerge():
     else:
         # Selección por filtros (como el listado de financiamientos).
         exc_min = d.get('excepcion_ministerial', '')
-        limite = int(d.get('limite', 500) or 500)
-        if limite <= 0 or limite > 5000:
+        try:
+            limite = int(d.get('limite', 500) or 500)
+        except (TypeError, ValueError):
             limite = 500
+        if limite <= 0:
+            limite = 500
+        if limite > 5000:
+            limite = 5000
         filters, params = [], []
         if d.get('estado'):
             filters.append("estado=%s"); params.append(d['estado'])
@@ -1129,9 +1139,10 @@ def reporte_mailmerge():
                 "(nombre_beneficiario LIKE %s OR numero_contrato LIKE %s OR cedula_beneficiario LIKE %s)"
             )
             params += [f'%{d["q"]}%', f'%{d["q"]}%', f'%{d["q"]}%']
-        if exc_min in ('true', 'false'):
-            filters.append("(origen = 'ESPECIAL') = %s")
-            params.append(exc_min == 'true')
+        if str(exc_min).lower() == 'true':
+            filters.append("origen = 'ESPECIAL'")
+        elif str(exc_min).lower() == 'false':
+            filters.append("origen IS DISTINCT FROM 'ESPECIAL'")
         where = ("WHERE " + " AND ".join(filters)) if filters else ""
         rows = conn.execute(
             f"SELECT * FROM financiamientos {where} ORDER BY id LIMIT %s",

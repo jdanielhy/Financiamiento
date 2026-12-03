@@ -1,6 +1,6 @@
 # CAMBIOS — FONPESCA
 
-Registro de cambios, decisiones y hallazgos de la optimización a producción (FASE 0 → FASE 9).
+Registro de cambios, decisiones y hallazgos de la optimización a producción (FASE 0 → FASE 11).
 
 ---
 
@@ -637,3 +637,99 @@ FINANCIAMIENTOS (financiamientos+cuotas+pagos), ACTIVIDADES CONEXAS, RENOV PARQU
 4. **No se añadió decorador CSRF** en los nuevos endpoints: el código existente no lo
    implementa y los tests no envían Origin/Referer; se mantuvo consistencia con el
    patrón `@login_required` del resto de la app.
+
+---
+
+## FASE 11 — Consolidación de datos con los 3 Excel homologados
+
+### Contexto
+
+El usuario entregó 3 archivos Excel homologados (descargados de la BD de producción
+anterior) para consolidar con la BD viva:
+
+- `1_MAESTRO_BENEFICIARIOS_CREDITOS_HOMOLOGADO.xlsx` (5269 filas, 30 cols)
+- `2_DETALLE_ABONOS_CUOTAS_HOMOLOGADO.xlsx` (4052 filas, 26 cols)
+- `3_REGISTROS_EXCLUIDOS_Y_HUERFANOS.xlsx` (77 filas, 10 cols)
+
+Objetivo: máxima coherencia — añadir los registros que no están en la BD y corregir
+los que están mal (datos antiguos), sin perder el historial de pagos existente.
+
+### Análisis previo (mandato: no reemplazar a ciegas)
+
+| Verificación | Resultado |
+|---|---|
+| Coherencia interna Excel | Sumas cuadran EXACTAS: abonos 89,208.15 USD; saldo 1,460,701.37 USD |
+| Montos nunca negativos | Sí (0–8000 USD en maestro; 0–2564.44 en abonos) |
+| `credito_uid_resuelto` huérfanos | 0 (todos en MAESTRO) |
+| Clave de matching | **cédula** (94% match) > contrato (77%, secuencias re-numeradas FASE 3) |
+| Cobertura de `actividades_conexas`/`renov_parque_motor` | NO cubiertas (0 contratos en MAESTRO) — preservar intactas |
+| Cobertura de pagos | Excel solo 36% (89k vs 249k USD) — preservar `pagos_detallados` |
+| Granularidad MAESTRO | Por **insumo** (N filas = 1 contrato) → agrupar por contrato |
+
+**Mismatches estructurales detectados** (razón por la que NO se truncó+recargó):
+- Contrato no es clave fiable: la BD re-numeró por estado (FASE 3); el MAESTRO conserva
+  la numeración original. `MF-BOL-100-22-R` (BD) no tiene `MF-BOL-0100-22-R` en MAESTRO.
+- Cédulas sucias en BD: 93 con formato raro (`\xa011063715`, `11063715V-6800401`,
+  múltiples cédulas separadas por `/`, `J-003286435`).
+- 997 contratos BD sin equivalente en MAESTRO (TIENDA PESQUERA/ORDINARIO/ESPECIAL/ABONOS).
+- 535 contratos MAESTRO sin equivalente en BD (CERTIFICADOS 2026, ACTA, DONACIÓN).
+- Literales compartidos (DONACIÓN 205 cédulas, ACTA COMPROMISO 28) — no son contratos.
+
+### Estrategia de merge (transaccional, todo-o-nada)
+
+1. **Backup innegociable**: `C:\Temp\fonpesca_backup_pre_merge.dump` (pg_dump -Fc, 571 KB).
+2. **Prueba de restauración real**: restaurado a `fonpesca_restore_test` y verificado con
+   conteos IDÉNTICOS en las 8 tablas (4901/4198/3811/4221/238/1302/83/108). BD temporal eliminada.
+3. **Merge por cédula**:
+   - `beneficiarios`: INSERT 329 nuevos + UPDATE 3934 correctivos (NO toca `cedula`).
+   - `financiamientos`: INSERT 542 nuevos + UPDATE 4122 correctivos de campos textuales
+     (preserva montos/origen/programa/sub_tipo/tasas). Agrupa por contrato normalizado
+     (ceros iniciales); contratos grupales = 1 financiamiento; literales = contrato NULL.
+   - `cuotas`/`pagos_detallados`/`renov_parque_motor`/`actividades_conexas`: PRESERVADOS.
+   - 440 filas ambiguas (múltiples créditos por persona-año sin clave) preservadas sin
+     tocar para revisión manual; 2 duplicados grupales evitados.
+
+### Verificación post-merge
+
+| Tabla | Antes | Después | Δ |
+|---|---|---|---|
+| financiamientos | 4901 | **5443** | +542 |
+| beneficiarios | 4221 | **4550** | +329 |
+| cuotas | 4198 | 4198 | 0 (preservado) |
+| pagos_detallados | 3811 | 3811 | 0 (preservado) |
+| actividades_conexas | 238 | 238 | 0 (preservado) |
+| renov_parque_motor | 1302 | 1302 | 0 (preservado) |
+
+- **0** financiamientos con cédula sin match en beneficiarios (integridad referencial).
+- **0** saldos negativos (`monto_total_usd < 0`); **0** cuotas/pagos huérfanos.
+- Suite **106 passed**; build esbuild **133.0 KB EXIT 0**; `bundle.js` intacto.
+
+### Robustez corregida (revisión EGM del commit 902b1c6)
+
+1. **`logger` no definido** en `routes/reportes.py` → NameError enmascaraba errores del
+   mail-merge. Añadido `import logging` + `logger = logging.getLogger(__name__)`.
+2. **Tope de `financiamiento_ids`**: ahora 400 si `len(ids) > 5000` (antes sin límite → memoria).
+3. **`int(limite)` no validado**: `"abc"` lanzaba ValueError → 500. Ahora try/except → default 500;
+   `limite > 5000` → clamp a 5000 (antes bajaba a 500).
+4. **`excepcion_ministerial` booleano**: `true`/`false` JSON se ignoraban. Ahora se
+   normaliza con `str().lower()` y filtra `origen = 'ESPECIAL'` / `IS DISTINCT FROM`.
+5. **`origen IS NULL` excluido** con `(origen='ESPECIAL')=false`: corregido a
+   `origen IS DISTINCT FROM 'ESPECIAL'` en `reportes.py` y `financiamientos.py`.
+6. **Recibo**: filename ahora usa el contrato del financiamiento (antes siempre "SIN") y
+   registra `log_action('EXPORTAR_RECIBO', ...)` (consistencia de auditoría).
+
+### Decisiones tomadas por cuenta propia (reportadas)
+
+1. **No se truncó+recargó**: los Excel no cubren pagos (36%), actividades/renov (0%) ni
+   columnas de financiamientos (origen/programa/tasas). Truncar habría perdido 64% del
+   historial de pagos (249k→89k USD) y 2 tablas completas.
+2. **Cédula como clave** (no contrato): 94% vs 77% de match; el contrato fue re-numerado.
+3. **No se tocó `numero_contrato` en UPDATE**: es la clave de la numeración FASE 3;
+   cambiarla colisionaba con el UNIQUE.
+4. **Literales compartidos → `numero_contrato = NULL`**: DONACIÓN/ACTA/CERTIFICADO/CONV
+   no son identificadores de contrato; insertarlos duplicaría el UNIQUE.
+5. **Los 440 ambiguos quedan preservados** para revisión manual (no se insertan ni se
+   corrigen a ciegas para no duplicar ni corromper).
+
+**Not verified live**: runtime_loaded / real_project_behavior_proven — el servidor no corre;
+los endpoints se validaron por test client y la consolidación por verificación SQL directa.
