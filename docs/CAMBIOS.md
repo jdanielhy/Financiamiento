@@ -805,3 +805,53 @@ validaciÃ³n se hizo por test client, verificaciÃ³n directa del DOCX y prueba
 contra el servidor en vivo. El clic real del usuario en "+ Abonar" queda por
 confirmar manualmente.
 
+
+---
+
+## FASE 13 â€” Despliegue en Portainer (puerto 5010) + assets autocontenidos
+
+### Contexto
+
+El usuario despliega desde GitHub (`jdanielhy/Financiamiento`) a Portainer en el
+puerto **5010**, y requiere que la base de datos cargue la informaciÃ³n
+consolidada y que la app no dependa de CDN externos.
+
+### Cambios
+
+1. **`Dockerfile`** corregido: se elimina el stage de build de frontend (referenciaba
+   `package.json`/`esbuild.config.js` inexistentes). El frontend se sirve como
+   mÃ³dulos ES estÃ¡ticos. CMD â†’ `python run_prod.py`.
+2. **`run_prod.py`** (nuevo): arranque Waitress leyendo `DATABASE_URL`/`SECRET_KEY`
+   del entorno, puerto interno configurable (`PORT`, default 8000).
+3. **`docker-compose.yml`**: app + postgres autocontenido, **`5010:8000`**, sin
+   nginx. Postgres en **`postgres:18-alpine`** (misma versiÃ³n que la BD local).
+4. **Seed automÃ¡tico**: `db/seed.sh` + `db/fonpesca_consolidado.dump` montados en
+   `/docker-entrypoint-initdb.d/` â€” el postgres restaura la BD consolidada en el
+   primer arranque (verificado: 5443 financiamientos, 4550 beneficiarios).
+5. **Assets autocontenidos**: `chart.js`, `html2canvas`, `jspdf` vendorizados en
+   `static/vendor/` (ya no se cargan de CDN). `templates/index.html` actualizado
+   a `url_for('static', filename='vendor/...')`.
+6. **`.env.example`** actualizado (SECRET_KEY, POSTGRES_*, puerto 5010).
+7. **`.dockerignore`** creado (excluye scripts de depuraciÃ³n y artefactos).
+
+### Plantillas necesarias para el funcionamiento (verificadas)
+
+| Archivo | Uso |
+|---|---|
+| `FORMATO COMPROBANTE DIGITAL.docx` | Comprobante de pago (FASE 12) |
+| `FORMATO FINIQUITO 2026.docx` | Finiquito / solvencia y mail-merge |
+| `static/logo_fonpesca.png`, `static/logo.png` | Logo (login y app) |
+| `static/app/*.js`, `static/app/pages/*.js` | Frontend (mÃ³dulos ES) |
+| `static/vendor/*.js` | chart.js / html2canvas / jspdf (locales) |
+
+### VerificaciÃ³n
+
+- Suite completa: **108 passed**.
+- Dump restaurado a BD temporal: conteos idÃ©nticos (5443/4550/4198/3811/1302/238/1).
+- Vendor servido por HTTP: 200 en los 3 archivos (212/198/364 KB).
+- YAML compose vÃ¡lido; `pg_restore` EXIT=0; `py_compile run_prod.py` OK.
+
+**Not verified live**: runtime_loaded / real_project_behavior_proven â€” el stack
+se despliega en Portainer por el usuario; validado localmente por restauraciÃ³n
+real, test client y HTTP contra el servidor en vivo.
+

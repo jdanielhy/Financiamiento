@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>FONPESCA — Control de Financiamientos</title>
 <meta name="csrf-token" content="{{ csrf_token() }}">
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/chart.umd.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/html2canvas.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/jspdf.umd.min.js') }}"></script>
 <style>
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap');
 :root{--navy:#0a1628;--navy2:#0f2044;--blue:#1a3a6e;--accent:#00c4b4;--accent2:#0096e6;--gold:#f0a500;--red:#e63946;--green:#2dc653;--orange:#ff6b35;--text:#e8edf5;--text2:#8fa3c0;--border:rgba(255,255,255,.08);--card:rgba(255,255,255,.04);--card2:rgba(255,255,255,.07)}
