@@ -1,0 +1,40 @@
+# --- Artefactos / VCS ---
+.git
+.gitignore
+__pycache__
+*.pyc
+*.pyo
+node_modules
+.venv
+venv
+*.log
+*.dump
+
+# --- Tests ---
+tests/
+pytest.ini
+test_*.py
+
+# --- Scripts de depuración (raíz) — NO van a la imagen ---
+0
+_db_check.py
+_run_queries.py
+add_missing_contracts.py
+check_abonos_cols.py
+check_benef_schema.py
+check_contracts.py
+check_pagos_schema.py
+check_renov_cols.py
+check_schema.py
+cookies.txt
+import_payments.py
+investigate.py
+investigate2.py
+investigate_headers.py
+renov_headers.py
+verify_fast.py
+test_all_apis.py
+test_e2e.py
+test_e2e_final.py
+test_fix_role.py
+test_nav.py

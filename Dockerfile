@@ -1,14 +1,7 @@
-# Dockerfile multi-stage: frontend build → Python app with waitress
-FROM node:20-alpine AS frontend-builder
-
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci
-COPY esbuild.config.js ./
-COPY static/app ./static/app
-RUN npm run build
-
-FROM python:3.11-slim AS app
+# Dockerfile: FONPESCA con Waitress.
+# El frontend se sirve como módulos ES estáticos (static/app/*.js), por lo que
+# NO se necesita un build de bundler en la imagen.
+FROM python:3.11-slim
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -24,14 +17,13 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
-COPY --from=frontend-builder /app/static/dist ./static/dist
 
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser
 
 EXPOSE 8000
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8000/fonpesca/health')" || exit 1
 
-CMD ["python", "-m", "waitress", "--port=8000", "app_factory:create_app()"]
+CMD ["python", "run_prod.py"]
