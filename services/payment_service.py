@@ -13,13 +13,16 @@ def registrar_abono_service(cuota_id, monto_bs, tasa, user_id, d_params):
     conn = get_db()
     
     bs_col = "monto_bs_abonado"
+    ultimo_pago_id = None
 
     def _insert_pago(cid, bs, usd, tasa_val, params):
-        conn.execute(
+        nonlocal ultimo_pago_id
+        cur = conn.execute(
             f'''INSERT INTO pagos_detallados
                (cuota_id, {bs_col}, tasa_bcv_dia, monto_usd_abonado,
                 fecha_pago, metodo_pago, numero_referencia, observaciones, registrado_por)
-               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)''',
+               VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+               RETURNING id''',
             (
                 cid, bs, tasa_val, usd,
                 params.get('fecha_pago', datetime.now().strftime('%Y-%m-%d')),
@@ -29,6 +32,8 @@ def registrar_abono_service(cuota_id, monto_bs, tasa, user_id, d_params):
                 user_id
             )
         )
+        row = cur.fetchone()
+        ultimo_pago_id = row[0] if row else None
 
     def _actualizar_estado_cuota(cid, monto_cuota_val):
         nuevo_total = round(
@@ -117,6 +122,7 @@ def registrar_abono_service(cuota_id, monto_bs, tasa, user_id, d_params):
             'ok': True,
             'monto_usd': monto_usd,
             'cuotas_afectadas': len(cuotas_abonadas),
+            'pago_id': ultimo_pago_id,
             'log_msg': f"Contrato {cuota['numero_contrato']} | {cuota['nombre_beneficiario']} | Total Bs {monto_bs:,.2f} / ${monto_usd:.4f} USD | Tasa: {tasa} | Cuotas: {', '.join(cuotas_abonadas)}"
         }, None, 200
 

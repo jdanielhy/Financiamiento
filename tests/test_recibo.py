@@ -86,6 +86,7 @@ class TestReciboService:
             'municipio': 'CARIRUBANA',
             'conppa': 'CP-01',
             'programa': 'PESCA SUSTENTABLE',
+            'monto_total_usd': 1000.00,
         }
 
     def test_fmt_monto_formato_venezolano(self):
@@ -114,11 +115,22 @@ class TestReciboService:
         texto = _texto_doc(docx_bytes)
         assert "JUAN PEREZ" in texto
         assert "MF-FALCON-001-25" in texto
-        # Monto abonado USD: 25,00 → "25,00"; monto cuota 500,00 → "500,00".
+        # Monto abonado USD: 25,00 → "25,00"; monto financiado 1000,00 → "1.000,00".
         assert "25,00" in texto
-        assert "500,00" in texto
-        # Tasa BCV 79,78 → "79,78".
-        assert "79,78" in texto
+        assert "1.000,00" in texto
+        # Fecha de emisión reemplaza la fecha dura de la plantilla.
+        assert "16 abr 2025" in texto
+
+    def test_recibo_sin_placeholders_sin_reemplazar(self):
+        from services.recibo_service import generar_recibo_docx
+        docx_bytes = generar_recibo_docx(
+            self._pago(), self._cuota(), self._financiamiento()
+        )
+        texto = _texto_doc(docx_bytes)
+        assert "<<BENEFICIARIO>>" not in texto
+        assert "<<ABONO>>" not in texto
+        assert "<<ENLACE QR>>" not in texto
+        assert "<<" not in texto
 
     def test_recibo_etiqueta_recibo_nro(self):
         from services.recibo_service import generar_recibo_docx
@@ -126,8 +138,8 @@ class TestReciboService:
             self._pago(), self._cuota(), self._financiamiento()
         )
         texto = _texto_doc(docx_bytes)
-        assert "Recibo N" in texto
-        assert "RECIBO DE PAGO" in texto
+        assert "COMPROBANTE DE PAGO" in texto
+        assert "RECIBO N" in texto
 
     def test_recibo_tolerante_a_datos_faltantes(self):
         from services.recibo_service import generar_recibo_docx
@@ -179,7 +191,7 @@ class TestReciboEndpoint:
         assert r.status_code == 200
         assert r.mimetype == "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         assert "attachment" in r.headers.get("Content-Disposition", "")
-        assert "RECIBO_" in r.headers.get("Content-Disposition", "")
+        assert "COMPROBANTE_" in r.headers.get("Content-Disposition", "")
         assert len(r.data) > 1000
 
     def test_endpoint_docx_abrible(self, client):
@@ -192,3 +204,34 @@ class TestReciboEndpoint:
         r = client.get("/fonpesca/api/abonos/999999999/recibo")
         assert r.status_code == 404
         assert "error" in r.get_json()
+
+    def test_post_abono_devuelve_recibo_url(self):
+        """Al registrar un abono, la respuesta incluye recibo_id y recibo_url."""
+        import sys
+        import unittest.mock as mock
+        with mock.patch("utils.security.login_required", lambda f: f), \
+             mock.patch("utils.security.require_perm", lambda p: (lambda f: f)), \
+             mock.patch("utils.security.log_action"), \
+             mock.patch(
+                 "services.payment_service.registrar_abono_service",
+                 return_value=(
+                     {'ok': True, 'monto_usd': 25.0, 'cuotas_afectadas': 1,
+                      'pago_id': 2, 'log_msg': 'test'}, None, None
+                 )
+             ):
+            sys.modules.pop("routes.pagos", None)
+            import flask
+            from routes.pagos import pagos_bp
+            app = flask.Flask(__name__)
+            app.register_blueprint(pagos_bp, url_prefix="/fonpesca/api")
+            from db.connection import close_db
+            app.teardown_appcontext(close_db)
+            c = app.test_client()
+            r = c.post("/fonpesca/api/abonos", json={
+                "cuota_id": 1, "monto_bs_abonado": 1000, "tasa_bcv_dia": 40
+            })
+            assert r.status_code == 200
+            d = r.get_json()
+            assert d["recibo_id"] == 2
+            assert d["recibo_url"] == "/fonpesca/api/abonos/2/recibo"
+        sys.modules.pop("routes.pagos", None)

@@ -193,6 +193,15 @@ export async function saveAbono() {
     if (!r.ok) { showToast(d.error || 'Error al registrar abono', 'error'); return; }
     showToast('Abono registrado: $' + (d.monto_usd || 0).toFixed(2), 'success');
     closeModal('modal-abono');
+    // FASE 12: al registrar un abono se genera el comprobante digital.
+    if (d.recibo_url) {
+      const a = document.createElement('a');
+      a.href = d.recibo_url;
+      a.download = '';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    }
     // Refresh the detail modal if it's open
     if (state.recDetalleFinId) {
       showRecDetalle(state.recDetalleFinId, state.recDetalleCuotaId);

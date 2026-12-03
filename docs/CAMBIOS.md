@@ -1,6 +1,6 @@
 # CAMBIOS — FONPESCA
 
-Registro de cambios, decisiones y hallazgos de la optimización a producción (FASE 0 → FASE 11).
+Registro de cambios, decisiones y hallazgos de la optimización a producción (FASE 0 → FASE 12).
 
 ---
 
@@ -733,3 +733,75 @@ los que están mal (datos antiguos), sin perder el historial de pagos existente.
 
 **Not verified live**: runtime_loaded / real_project_behavior_proven — el servidor no corre;
 los endpoints se validaron por test client y la consolidación por verificación SQL directa.
+
+---
+
+## FASE 12 â€” Comprobante digital de pago (plantilla oficial)
+
+### Contexto
+
+El usuario entregÃ³ la plantilla oficial `FORMATO COMPROBANTE DIGITAL.docx`
+(15 placeholders `<<...>>`) y pidiÃ³: "cuando se registre un abono debe generar
+un recibo de pago con este formato".
+
+### ImplementaciÃ³n
+
+1. **`services/recibo_service.py`** reescrito: genera el comprobante desde la
+   plantilla (no desde cero). Reemplaza cada placeholder en su run (preserva el
+   formato original); reemplaza la fecha dura de la plantilla por la fecha real
+   de emisiÃ³n; inserta un **cÃ³digo QR** (librerÃ­a `qrcode`) con el enlace de
+   verificaciÃ³n del recibo. Si la plantilla no existe, lanza `RuntimeError`
+   claro (mejor fallar alto que emitir un formato incorrecto).
+   - Nuevo parÃ¡metro `contexto` con: `total_abonado_usd`, `saldo_usd`,
+     `telefono`, `serial_modelo`, `banco`, `concepto`, `enlace_qr`, `nro_recibo`.
+
+2. **`routes/pagos.py`**:
+   - Helper `_contexto_recibo()` calcula totales abonados, saldo (GREATEST 0),
+     telÃ©fono del beneficiario (por cÃ©dula) y serial/modelo del motor
+     (`financiamientos.serial_insumo` o `renov_parque_motor.modelo_motor`).
+   - `GET /abonos/<id>/recibo` ahora sirve el comprobante con nombre
+     `COMPROBANTE_<contrato>_<id>.docx`.
+   - `POST /abonos` devuelve `recibo_id` y `recibo_url` para generar el
+     comprobante automÃ¡ticamente al registrar.
+
+3. **`services/payment_service.py`**: `_insert_pago` usa `RETURNING id` y
+   devuelve `pago_id` (el Ãºltimo abono insertado) en la respuesta.
+
+4. **`static/app/globals.js`**: al registrar un abono se descarga
+   automÃ¡ticamente el comprobante (ancla `<a download>`).
+
+5. **`FORMATO COMPROBANTE DIGITAL.docx`** (nuevo, 394 KB): plantilla oficial.
+
+6. **`requirements.txt`**: aÃ±ade `qrcode==8.2`.
+
+### Placeholders soportados (15)
+
+`NÂ° RECIBO`, `BENEFICIARIO`, `CÃ‰DULA`, `NÂ° DE CONTRATO`,
+`SERIAL/MODELO MOTOR`, `MONTO FINANCIADO`, `ABONO`, `ABONOS TOTAL EN USD`,
+`SALDO`, `MÃ‰TODO DE PAGO`, `REFERENCIA ABONO`, `BANCO`, `TELÃ‰FONO`,
+`CONCEPTO PAGO`, `ENLACE QR`.
+
+### VerificaciÃ³n
+
+| Chequeo | Resultado |
+|---|---|
+| Suite completa | **108 passed**, EXIT 0 |
+| Build esbuild (temp) | **133.1 KB**, EXIT 0 (`bundle.js` intacto) |
+| Comprobante real (abono id=2) | Sin placeholders; QR insertado (1 imagen); montos venezolanos |
+| `GET /abonos/2/recibo` (servidor vivo) | 200; `COMPROBANTE_MF-APU-18-24-R_2.docx`; sin `<<`; 1 QR |
+| `POST /abonos` | devuelve `recibo_id` + `recibo_url` (test de regresiÃ³n) |
+| Datos | **sin mutaciones** (el test usa mock; abono huÃ©rfano limpiado) |
+
+### Notas
+
+- `pagos_detallados` no tiene columna `banco`; el placeholder `<<BANCO>>` se
+  deja como `â€”` salvo que la ruta lo provea.
+- `<<SERIAL/MODELO MOTOR>>` usa `serial_insumo` del financiamiento y, si falta,
+  el `modelo_motor` de `renov_parque_motor`.
+- El servidor local fue reiniciado para servir el nuevo cÃ³digo (Waitress).
+
+**Not verified live**: runtime_loaded / real_project_behavior_proven â€” la
+validaciÃ³n se hizo por test client, verificaciÃ³n directa del DOCX y prueba HTTP
+contra el servidor en vivo. El clic real del usuario en "+ Abonar" queda por
+confirmar manualmente.
+

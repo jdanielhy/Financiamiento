@@ -27,11 +27,17 @@ def registrar_abono():
         return jsonify({'error': err}), status
     
     log_action('REGISTRAR_ABONO', res['log_msg'], 'recuperacion')
-    return jsonify({
+    resp = {
         'ok': res['ok'],
         'monto_usd': res['monto_usd'],
-        'cuotas_afectadas': res['cuotas_afectadas']
-    })
+        'cuotas_afectadas': res['cuotas_afectadas'],
+    }
+    # FASE 12: al registrar un abono se genera el comprobante digital.
+    pago_id = res.get('pago_id')
+    if pago_id:
+        resp['recibo_id'] = pago_id
+        resp['recibo_url'] = f'/fonpesca/api/abonos/{pago_id}/recibo'
+    return jsonify(resp)
 
 @pagos_bp.route('/abonos/<int:abono_id>', methods=['DELETE'])
 @require_perm('abonos_write')
@@ -79,7 +85,7 @@ def eliminar_abono(abono_id):
 @pagos_bp.route('/abonos/<int:abono_id>/recibo', methods=['GET'])
 @login_required
 def recibo_abono(abono_id):
-    """Genera recibo DOCX de un abono/pago (FASE 8)."""
+    """Genera el COMPROBANTE DE PAGO digital de un abono (FASE 12)."""
     conn = get_db()
     try:
         p = conn.execute(
@@ -97,9 +103,11 @@ def recibo_abono(abono_id):
                 "SELECT * FROM financiamientos WHERE id=%s", (c['financiamiento_id'],)
             ).fetchone()
 
+        contexto = _contexto_recibo(conn, dict(p), dict(c) if c else {}, dict(f) if f else {})
+
         from services.recibo_service import generar_recibo_docx
         docx_bytes = generar_recibo_docx(
-            dict(p), dict(c) if c else {}, dict(f) if f else {}
+            dict(p), dict(c) if c else {}, dict(f) if f else {}, contexto
         )
         from flask import Response
         num_contrato = (f.get('numero_contrato') if f else None) or 'SIN'
@@ -109,13 +117,75 @@ def recibo_abono(abono_id):
             mimetype='application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             headers={
                 'Content-Disposition': (
-                    f'attachment; filename=RECIBO_{num_contrato}_{abono_id}.docx'
+                    f'attachment; filename=COMPROBANTE_{num_contrato}_{abono_id}.docx'
                 )
             }
         )
     except Exception as e:
         logger.error("recibo_abono: %s", e)
         return jsonify({'error': 'Error generando recibo'}), 500
+
+
+def _contexto_recibo(conn, pago, cuota, financiamiento):
+    """Calcula los valores extra del comprobante (totales, teléfono, QR).
+
+    pago/cuota/financiamiento: dicts (o vacíos). Requiere `conn` para
+    consultar totales abonados, teléfono del beneficiario y modelo del motor.
+    """
+    contexto = {}
+    if not pago:
+        return contexto
+
+    contexto['nro_recibo'] = pago.get('id')
+
+    fin = financiamiento or {}
+    if fin.get('id'):
+        total_abonado = conn.execute(
+            """SELECT COALESCE(SUM(pd.monto_usd_abonado), 0)
+               FROM pagos_detallados pd
+               JOIN cuotas cc ON cc.id = pd.cuota_id
+               WHERE cc.financiamiento_id = %s""",
+            (fin['id'],)
+        ).fetchone()[0]
+        total_abonado = float(total_abonado or 0)
+        contexto['total_abonado_usd'] = total_abonado
+        monto_fin = float(fin.get('monto_total_usd') or 0)
+        contexto['saldo_usd'] = max(0.0, monto_fin - total_abonado)
+
+        ced = fin.get('cedula_beneficiario')
+        if ced:
+            b = conn.execute(
+                "SELECT telefono FROM beneficiarios WHERE cedula = %s", (ced,)
+            ).fetchone()
+            if b and b['telefono']:
+                contexto['telefono'] = b['telefono']
+
+        if fin.get('serial_insumo'):
+            contexto['serial_modelo'] = fin['serial_insumo']
+        else:
+            r = conn.execute(
+                "SELECT modelo_motor FROM renov_parque_motor "
+                "WHERE numero_contrato = %s LIMIT 1",
+                (fin.get('numero_contrato'),)
+            ).fetchone()
+            if r and r['modelo_motor']:
+                contexto['serial_modelo'] = r['modelo_motor']
+
+    if cuota:
+        contexto['concepto'] = (
+            f"Abono a la cuota N° {cuota.get('numero_cuota')} "
+            f"del contrato {financiamiento.get('numero_contrato') or ''}"
+        ).strip()
+
+    try:
+        from flask import request as _req
+        contexto['enlace_qr'] = (
+            f"{_req.url_root.rstrip('/')}/fonpesca/api/abonos/{pago.get('id')}/recibo"
+        )
+    except Exception:
+        pass
+
+    return contexto
 
 
 
