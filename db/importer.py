@@ -19,7 +19,7 @@ import numpy as np
 
 logger = logging.getLogger(__name__)
 
-from db.normalize import normalize_contract
+from db.normalize import normalize_contract, normalize_anio
 
 # ── Utilidades ──────────────────────────────────────────────────────
 
@@ -276,7 +276,7 @@ def _import_file(cursor, filepath, col_map, skip, stats):
                         stats['beneficiarios_existentes'] += 1
 
             # ── Financiamiento ───────────────────────────
-            anio = _s(_gv(row, col_map['anio']))
+            anio = normalize_anio(_gv(row, col_map['anio']))
             fecha = _s(_gv(row, col_map['fecha']))
             tipo_cont = _s(_gv(row, col_map['tipo_contrato']))
             num_cont = _s(_gv(row, col_map['numero_contrato']))

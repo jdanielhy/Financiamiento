@@ -4,6 +4,40 @@ Registro de cambios, decisiones y hallazgos de la optimización a producción (F
 
 ---
 
+## FASE 14 — Corrección de filtros (año duplicado + programa de motores)
+
+### 14.1 — Año duplicado en filtros (`2.026`)
+
+- **Síntoma:** el filtro "Año de Pago" (y todos los de año) mostraba `2026` dos veces: `2026` y `2.026`.
+- **Causa raíz:** la columna `financiamientos.anio` contenía el literal `'2.026'` (año 2026 con separador de miles) en **34 registros** importados de los Excel homologados (renovaciones 2026). El importador guardaba el valor crudo del Excel sin normalizar; la consulta `GET /api/anios` hacía `DISTINCT` sobre `anio` y devolvía ambos.
+- **Corrección de datos:** `UPDATE financiamientos SET anio='2026' WHERE anio ~ '[.,]'` (34 filas). `DISTINCT anio` final: `2022, 2023, 2024, 2025, 2026`.
+- **Corrección de código (raíz):**
+  - `db/normalize.py`: nueva función `normalize_anio()` — `'2.026'`→`'2026'`, `'2,026'`→`'2026'`, `2026.0`→`'2026'`, inválido→`None`.
+  - `db/importer.py`: el importador masivo ahora usa `normalize_anio()` al leer el año.
+  - `routes/financiamientos.py`: alta y edición de financiamiento normalizan el año (previene reintroducir `2.026`).
+- **Propagación:** los filtros de año (`fin-anio`, `rec-anio`, `mot-anio`, `sol-anio`) y los modales (`tot-anio`, `meta-anio`) se pueblan desde `GET /api/anios`, así que la corrección se refleja en **todos** automáticamente.
+
+### 14.2 — Programa de motores
+
+- **Pedido:** crear el programa `PLAN DE RENOVACIÓN DEL PARQUE MOTOR DE LA FLOTA PESQUERA ARTESANAL (MOTORES)`.
+- **Corrección de datos:** `UPDATE financiamientos SET programa='PLAN DE RENOVACIÓN DEL PARQUE MOTOR DE LA FLOTA PESQUERA ARTESANAL (MOTORES)' WHERE artes_de_pesca='MOTOR'` (168 filas).
+- **Apartado Motores:** sigue filtrando por `artes_de_pesca='MOTOR'` (solo el plan de renovación). Las reparaciones de motor/embarcación (`REPARACIÓN DE MOTOR`, `REPARACIÓN DE EMBARCACIÓN`) quedan en la sección general (recuperación), como se pidió.
+- **Propagación a filtros:** `fin-programa`, `rec-programa`, `mot-programa` se pueblan desde `GET /api/financiamientos/filtros` (DISTINCT `programa`) → la nueva opción aparece en todos. El formulario de alta/edición (`f-programa`, lista hardcodeada) se actualizó manualmente para incluirla.
+
+### 14.3 — Botón "Mail-merge"
+
+- `templates/index.html`: el botón `📄 Mail-merge` de la cabecera de Financiamientos pasó a **`📄 Generar finiquitos`**. (El botón "📄 Generar Finiquitos (Mail-merge)" de la sección consolidado no se tocó.)
+
+### 14.4 — Verificación
+
+- Backup previo con prueba de restauración real: `C:\Temp\financiamientos_backup.dump` (tabla `financiamientos`, 5443/5443 filas).
+- Auditoría registrada en `logs` (`CORRECCION_DATOS`).
+- Seed de despliegue regenerado y verificado por restauración: `db/fonpesca_consolidado.dump` (5443 financiamientos, 4550 beneficiarios, 4198 cuotas, 3811 pagos, 238 actividades).
+- Suite: `pytest -q` **119 passed** (108 previos + 11 nuevos `test_normalize_anio.py`).
+- Servidor local reiniciado: `GET /api/anios` → `['2026','2025','2024','2023','2022']` (sin duplicado); `GET /api/financiamientos/filtros` → incluye el programa de motores.
+
+---
+
 ## FASE 0 — Estabilizar
 
 ### 0.1 — Trabajo previo commitado y suite/build en verde

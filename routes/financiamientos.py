@@ -6,6 +6,7 @@ from db.connection import get_db
 from utils.security import login_required, require_perm, log_action
 from services.finiquito_service import generar_finiquito_docx
 from services.contrato_service import validar_o_generar, generar_siguiente_codigo
+from db.normalize import normalize_anio
 
 
 def _add_months(source_date, months):
@@ -254,6 +255,7 @@ def create_financiamiento():
         return jsonify({'error': f'Faltan campos obligatorios: {", ".join(missing)}'}), 400
     if not d.get('anio') and d.get('fecha_contrato'):
         d['anio'] = d['fecha_contrato'][:4]
+    d['anio'] = normalize_anio(d.get('anio'))
     conn = get_db()
     # FASE 3: generar correlativo por estado si el numero_contrato viene vacio.
     numero, err_num, generado = validar_o_generar(
@@ -353,6 +355,7 @@ def update_financiamiento(fid):
         d['gastos_adm_usd'] = d.pop('gastos_admin_usd')
     if not d.get('anio') and d.get('fecha_contrato'):
         d['anio'] = d['fecha_contrato'][:4]
+    d['anio'] = normalize_anio(d.get('anio'))
     conn = get_db()
     try:
         # FASE 3: si el numero_contrato viene vacio al editar, conservar el existente.

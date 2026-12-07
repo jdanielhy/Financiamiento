@@ -13,6 +13,37 @@ _MONTHS = frozenset({
 })
 
 
+def normalize_anio(raw):
+    """Normaliza un año a cadena de 4 dígitos.
+
+    Maneja los formatos sucios que llegan del import masivo:
+      '2.026'  -> '2026'   (separador de miles)
+      '2,026'  -> '2026'   (separador de miles con coma)
+      2026.0   -> '2026'   (float)
+      '2026'   -> '2026'
+    Devuelve None si el valor no es un año válido (1900-2100).
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, float) and raw != raw:  # NaN
+        return None
+    s = str(raw).strip()
+    if not s or s.upper() in ('NAN', 'NONE', '#REF!', '#DIV/0!', 'SN', 'S/N', 'NA', ''):
+        return None
+    # 1) intentar como número (maneja '2026.0' -> 2026 y '2026' -> 2026)
+    try:
+        f = float(s)
+        if f == int(f) and 1900 <= int(f) <= 2100:
+            return str(int(f))
+    except Exception:
+        pass
+    # 2) quitar separadores de miles ('2.026' / '2,026' -> '2026')
+    t = s.replace('.', '').replace(',', '').strip()
+    if t.isdigit() and 1900 <= int(t) <= 2100:
+        return str(int(t))
+    return None
+
+
 def normalize_contract(raw):
     if raw is None:
         return None
